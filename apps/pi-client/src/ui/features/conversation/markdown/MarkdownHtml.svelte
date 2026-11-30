@@ -2,9 +2,11 @@
   import { get } from "svelte/store";
 
   import { absoluteFileReferencePath } from "$shared/files/fileReferences.js";
+  import { FILE_LINK_SECTION, LINK_TARGET_KEY, WEB_LINK_SECTION } from "$shared/model/linkContextMenu.js";
 
   import { clientCapabilities as capabilitiesStore } from "../../../state/clientCapabilities.svelte";
   import { presentationStore } from "../../../state/sessionViewStore.svelte";
+  import { closeTranscriptLinkMenuOwnedBy, openTranscriptLinkMenu, type TranscriptLinkTarget } from "./transcriptLinkMenu";
 
   /** Resting this long over a link reveals its target, so dragging across links stays quiet. */
   const LINK_PREVIEW_DELAY_MS = 1_000;
@@ -59,14 +61,20 @@
     return element;
   }
 
-  function linkPreviewLabel(anchor: Element): string | undefined {
+  /** One resolved display text serves the preview and the link menu, so both agree. */
+  function linkTarget(anchor: Element): TranscriptLinkTarget | undefined {
     const path = anchor.getAttribute("data-file-path");
     if (path) {
       if (!get(capabilitiesStore).openReferencedLocation) return undefined;
       const cwd = get(presentationStore).displayedSession?.cwd;
-      return `${absoluteFileReferencePath(path, cwd)}${fileLocationSuffix(anchor)}`;
+      return { kind: "file", displayText: `${absoluteFileReferencePath(path, cwd)}${fileLocationSuffix(anchor)}` };
     }
-    return anchor.getAttribute("data-transcript-url") ?? undefined;
+    const url = anchor.getAttribute("data-transcript-url");
+    return url ? { kind: "web", displayText: url } : undefined;
+  }
+
+  function linkPreviewLabel(anchor: Element): string | undefined {
+    return linkTarget(anchor)?.displayText;
   }
 
   function fileLocationSuffix(anchor: Element): string {
@@ -89,6 +97,30 @@
     const top = below + height > window.innerHeight - LINK_PREVIEW_EDGE_PX && above >= LINK_PREVIEW_EDGE_PX ? above : below;
     element.style.left = `${Math.round(left)}px`;
     element.style.top = `${Math.round(top)}px`;
+  }
+
+  // A product with its own link context menu (VS Code) reads the target from
+  // `data-vscode-context` when that menu opens, through a window listener that
+  // runs after this one. The target is resolved now, so it follows the current
+  // Session cwd, and the manifest's Copy Link Address / Copy Path entries copy
+  // what the preview shows. A product without one gets the shared copy menu
+  // instead, and a link neither can offer keeps the embedder's own menu.
+  function handleContextMenu(event: MouseEvent): void {
+    const anchor = anchorFromEvent(event);
+    if (!anchor) return;
+    const target = linkTarget(anchor);
+    if (!get(capabilitiesStore).nativeLinkContextMenu) {
+      if (!target) return;
+      event.preventDefault();
+      openTranscriptLinkMenu({ anchor, target, owner: event.currentTarget as HTMLElement });
+      return;
+    }
+    if (!target) {
+      anchor.removeAttribute("data-vscode-context");
+      return;
+    }
+    const section = target.kind === "file" ? FILE_LINK_SECTION : WEB_LINK_SECTION;
+    anchor.setAttribute("data-vscode-context", JSON.stringify({ webviewSection: section, [LINK_TARGET_KEY]: target.displayText }));
   }
 
   function anchorFromEvent(event: Event): Element | undefined {
@@ -266,9 +298,8 @@
     activateTranscriptLink(event);
   }
 
-  // VS Code's webview frame routes every anchor click it sees on the window to
-  // its own opener, ignoring defaultPrevented. Stop clicks that FrostPi routes
-  // so only the host opens the link. VS Code presents its usual confirmation.
+  // Stop handled clicks before VS Code's frame can route them through a
+  // second opener. Web links use the host's full-URL transcript confirmation.
   function claimLinkClick(event: MouseEvent): void {
     event.preventDefault();
     event.stopPropagation();
@@ -307,6 +338,7 @@
     const hide = (): void => cancelLinkPreview();
     node.addEventListener("click", handleClick);
     node.addEventListener("keydown", activateTranscriptLink);
+    node.addEventListener("contextmenu", handleContextMenu);
     node.addEventListener("pointerover", handlePointerOver);
     node.addEventListener("pointerout", handlePointerOut);
     node.addEventListener("focusin", handleFocusIn);
@@ -320,11 +352,13 @@
       destroy: () => {
         node.removeEventListener("click", handleClick);
         node.removeEventListener("keydown", activateTranscriptLink);
+        node.removeEventListener("contextmenu", handleContextMenu);
         node.removeEventListener("pointerover", handlePointerOver);
         node.removeEventListener("pointerout", handlePointerOut);
         node.removeEventListener("focusin", handleFocusIn);
         node.removeEventListener("focusout", hide);
         if (previewOwner === node) cancelLinkPreview();
+        closeTranscriptLinkMenuOwnedBy(node);
         if (--mountedMessages === 0) {
           window.removeEventListener("scroll", cancelLinkPreview, true);
           window.removeEventListener("resize", cancelLinkPreview);
