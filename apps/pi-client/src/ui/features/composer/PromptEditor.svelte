@@ -5,7 +5,7 @@
     completionKeymap,
     startCompletion,
   } from "@codemirror/autocomplete";
-  import { defaultKeymap, history, historyKeymap, insertNewlineAndIndent } from "@codemirror/commands";
+  import { defaultKeymap, history, historyKeymap, insertNewlineAndIndent, redo, undo } from "@codemirror/commands";
   import { Compartment, EditorState } from "@codemirror/state";
   import { EditorView, keymap, placeholder as editorPlaceholder, tooltips } from "@codemirror/view";
   import type { RpcCommandDescriptor, StreamingBehavior } from "@frostime/pi-rpc";
@@ -137,7 +137,9 @@
             },
             shift: (editor) => insertPromptNewline(editor) || insertNewlineAndIndent(editor),
           },
-          ...historyKeymap,
+          // The VS Code webview forwards bubbling undo/redo to a second, native edit history.
+          ...historyKeymap.map(binding => binding.run === undo || binding.run === redo
+            ? { ...binding, stopPropagation: true } : binding),
           { key: "Mod-Enter", run: () => { onsubmit(currentStreamingBehavior); return true; } },
           ...defaultKeymap,
         ]),
