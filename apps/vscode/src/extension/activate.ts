@@ -20,6 +20,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   logger.setLevel(readConfiguration(host).diagnosticsLevel);
   const registry = new SessionRegistry(host, {
     logger,
+    newSessionModelInheritance: "enabled",
     sessionTreeArtifactPath: context.asAbsolutePath("dist/pi-extensions/session-tree.js"),
     questionToolArtifactPath: context.asAbsolutePath("dist/pi-extensions/question-tool.js"),
   });
