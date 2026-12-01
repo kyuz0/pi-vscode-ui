@@ -257,3 +257,18 @@
 .cm-file-reference button { background: transparent; color: inherit; border: none; padding: 0; }
 .cm-file-reference button:hover:not(:disabled) { color: var(--frost-link); }
 .cm-file-reference button:focus-visible { outline: 1px solid var(--frost-focus); outline-offset: 2px; }
+
+/* Shared chrome for the response, provider usage and context controls above Composer. */
+.metrics-trigger {
+  display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 4px;
+  border: 0; border-radius: 4px; background: transparent; color: var(--frost-muted);
+  cursor: pointer; font: inherit; white-space: nowrap;
+}
+.metrics-trigger:hover, .metrics-trigger:focus-visible { color: var(--frost-text); background: var(--frost-hover); }
+.metrics-popover {
+  position: absolute; inset: auto 0 calc(100% + 6px) auto;
+  width: min(var(--metrics-popover-width), calc(100vw - 20px)); max-height: min(480px, 70vh);
+  margin: 0; padding: 10px; border: 1px solid var(--frost-border); border-radius: 8px;
+  background: var(--frost-surface-raised); color: var(--frost-text); box-shadow: var(--frost-shadow);
+  font-family: var(--font-ui); font-size: var(--font-size-detail); line-height: 1.35;
+}
