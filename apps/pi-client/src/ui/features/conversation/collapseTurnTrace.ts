@@ -65,10 +65,9 @@ const MAX_STEP_LABEL_LENGTH = 72;
  *   runs, after it has ended, and inside an opened summary. Replies, notices and
  *   structural markers stay visible and end the run before them. The key keeps its
  *   name from when it covered running turns only.
- * - `collapseTurnTrace` decides whether a turn that has ended folds everything before
- *   its final reply (tools, reasoning, interim replies and notices) into one summary,
- *   as only the last reply is the model's answer to the user. It says nothing about
- *   how the rows inside that summary are grouped.
+ * - `collapseTurnTrace` folds tools, reasoning, interim replies and notices before
+ *   a finished turn's final reply into one summary. Tool calls with images stay
+ *   visible outside that summary and separate adjacent runs of steps.
  *
  * A summary that holds nothing but one run is that run: a group row inside it would
  * only repeat it, so opening the summary shows its steps directly. Runs below the
