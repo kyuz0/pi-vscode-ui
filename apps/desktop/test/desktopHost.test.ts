@@ -62,6 +62,20 @@ describe("createDesktopHost", () => {
     expect("exportDiagnostics" in host).toBe(false);
   });
 
+  it("reviews the full chat destination before each native opening and respects cancellation", async () => {
+    const host = createDesktopHost({ projects: new DesktopProjects(), interactions: interactions() as unknown as DesktopInteractions });
+    const url = "https://example.com/guide?section=long%2Fpath&detail=full#intro";
+    native.confirm.mockResolvedValueOnce(undefined).mockResolvedValueOnce("Open in browser").mockResolvedValueOnce(undefined);
+    await host.editor.openTranscriptUrl!(url);
+    expect(native.openExternal).not.toHaveBeenCalled();
+    await host.editor.openTranscriptUrl!(url);
+    await host.editor.openTranscriptUrl!(url);
+    expect(native.confirm).toHaveBeenCalledTimes(3);
+    expect(native.confirm).toHaveBeenCalledWith("warning", expect.stringContaining(url), ["Open in browser"]);
+    expect(native.confirm).toHaveBeenCalledWith("warning", expect.stringContaining("network restrictions"), ["Open in browser"]);
+    expect(native.openExternal).toHaveBeenCalledExactlyOnceWith(url);
+  });
+
   it("routes supported settings actions to known fields and explicitly rejects unsupported search queries", async () => {
     const targets: DesktopSettingsTarget[] = [];
     const host = createDesktopHost({

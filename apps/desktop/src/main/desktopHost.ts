@@ -46,6 +46,8 @@ export function createDesktopHost(options: DesktopHostOptions): ClientHost {
   const openSettings = options.openSettings;
   const resumeSelection = <T>(selection: "session" | "file" | "confirmation", work: () => Promise<T>): Promise<T> =>
     options.resume ? options.resume.choose(selection, work) : work();
+  const showWarningDialog = (message: string, actions: readonly string[]) =>
+    resumeSelection("confirmation", () => options.native.confirm("warning", message, actions));
   rejectUnsupportedProxyMode(readSettings());
 
 
@@ -90,7 +92,7 @@ export function createDesktopHost(options: DesktopHostOptions): ClientHost {
       showInformation: (message) => void options.native.message("info", message),
       showWarning: (message) => void options.native.message("warning", message),
       showError: (message) => void options.native.message("error", message),
-      showWarningDialog: (message, actions) => resumeSelection("confirmation", () => options.native.confirm("warning", message, actions)),
+      showWarningDialog,
       showActionsDialog: (message, actions) => resumeSelection("confirmation", () => options.native.confirm("info", message, actions)),
       withProgress: (_title, work) => work(),
       showQuickPick: (items, pickOptions) => resumeSelection("session", () => options.interactions.showQuickPick(items, pickOptions)),
@@ -106,6 +108,14 @@ export function createDesktopHost(options: DesktopHostOptions): ClientHost {
       },
       openExternalUrl: async (url) => {
         await options.native.openExternal(url);
+      },
+      openTranscriptUrl: async (url) => {
+        const action = "Open in browser";
+        const choice = await showWarningDialog(
+          `Open this link in your browser? The URL may contain information from this chat. If you run Pi in a sandbox, opening the link may bypass its network restrictions.\n\n${url}`,
+          [action],
+        );
+        if (choice === action) await options.native.openExternal(url);
       },
       openReferencedLocation: (reference, cwd) => openReferencedLocation(reference, cwd, options.native),
       ...(options.openFolder ? { openFolder: options.openFolder } : {}),

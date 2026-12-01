@@ -6,11 +6,12 @@ import type * as vscode from "vscode";
 const native = vi.hoisted(() => {
   const editor: { current: unknown } = { current: undefined };
   return {
-    stat: vi.fn(), openTextDocument: vi.fn(), showTextDocument: vi.fn(),
+    executeCommand: vi.fn(), stat: vi.fn(), openTextDocument: vi.fn(), showTextDocument: vi.fn(),
     showSaveDialog: vi.fn(), writeFile: vi.fn(), showInformationMessage: vi.fn(), showWarningMessage: vi.fn(), editor,
   };
 });
 vi.mock("vscode", () => ({
+  commands: { executeCommand: native.executeCommand },
   Uri: { file: (fsPath: string) => ({ fsPath }) },
   workspace: {
     fs: { stat: native.stat, writeFile: native.writeFile },
@@ -40,6 +41,14 @@ function host() {
 beforeEach(() => { vi.clearAllMocks(); native.editor.current = undefined; });
 
 describe("VS Code UI capability backing", () => {
+  it("passes the complete chat URL to VS Code's opener without showing a FrostPi dialog", async () => {
+    native.executeCommand.mockResolvedValueOnce(undefined);
+    const url = "https://example.com/guide?section=long%2Fpath&detail=full#intro";
+    await host().editor.openTranscriptUrl!(url);
+    expect(native.executeCommand).toHaveBeenCalledExactlyOnceWith("vscode.open", url);
+    expect(native.showWarningMessage).not.toHaveBeenCalled();
+  });
+
   it("uses the native modal confirmation and preserves cancellation", async () => {
     const client = host();
     native.showWarningMessage.mockResolvedValueOnce("Close session").mockResolvedValueOnce(undefined);

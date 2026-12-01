@@ -97,7 +97,7 @@ FrostPi keeps Pi's functional workflows available from the GUI:
 
 One assistant message, rendered live — Mermaid diagrams, KaTeX math, embedded images, and word-level diff highlighting.
 
-Hover or focus a Markdown link to preview its target. Right-click to copy its address or file path. Each time you open a web link from a message, FrostPi shows the full URL and asks for confirmation, including for trusted sites. VS Code may also ask about an untrusted domain.
+Hover or focus a Markdown link to preview its target. Right-click to copy its address or file path. VS Code checks web links against its Trusted Domains list. Trusted links open directly. For other domains, VS Code asks before opening the browser.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/frostime/pi-vscode-ui/main/assets/screenshots/RenderMD.webp" alt="Rendered Markdown in FrostPi" width="640">

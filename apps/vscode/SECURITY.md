@@ -10,4 +10,4 @@ Include the FrostPi version, VS Code version, operating environment, reproductio
 
 FrostPi starts Pi inside the trusted workspace extension host. Pi and its extensions can read and modify files and execute commands according to Pi's own configuration. FrostPi does not add a sandbox, command policy, file-write approval layer, or conflict resolver. Use only extensions and workspaces you trust.
 
-The Webview has no Node.js access, uses a restrictive Content Security Policy, and loads only packaged resources and in-memory image data. Markdown image links cannot start network requests or extension-host file reads. Generated web links in chat and diagrams use a host confirmation that shows the full URL before opening a browser.
+The Webview has no Node.js access, uses a restrictive Content Security Policy, and loads only packaged resources and in-memory image data. Markdown image links cannot start network requests or extension-host file reads. VS Code applies its Trusted Domains policy when you open an HTTP(S) link in a chat message or diagram. Trusted links can open directly.

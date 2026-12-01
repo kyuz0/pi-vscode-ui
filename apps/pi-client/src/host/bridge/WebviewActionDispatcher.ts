@@ -96,7 +96,7 @@ export class WebviewActionDispatcher {
   readonly #revealPanel: (sessionId: string) => void | Promise<void>;
   readonly #openComposerEditor: (sessionId: string, text: string) => Promise<"opened" | "already-open">;
   readonly #createSessionPanel: ((sourceSessionId: string | null, ephemeral: boolean) => Promise<unknown>) | undefined;
-  #confirmingTranscriptLink = false;
+  #openingTranscriptLink = false;
 
   constructor(dependencies: WebviewActionDispatcherDependencies) {
     this.#host = dependencies.host;
@@ -374,18 +374,13 @@ export class WebviewActionDispatcher {
       case "openTranscriptLink": {
         const url = transcriptUrl(message.url, URL);
         if (!url) throw new Error("Only HTTP(S) links without credentials can be opened from the chat.");
-        if (!this.#host.editor.openExternalUrl) throw unsupportedHostAction("openTranscriptLink");
-        if (this.#confirmingTranscriptLink) return;
-        this.#confirmingTranscriptLink = true;
+        if (!this.#host.editor.openTranscriptUrl) throw unsupportedHostAction("openTranscriptLink");
+        if (this.#openingTranscriptLink) return;
+        this.#openingTranscriptLink = true;
         try {
-          const action = "Open in browser";
-          const choice = await this.#host.window.showWarningDialog(
-            `Open this link in your browser? The URL may contain information from this chat. If you run Pi in a sandbox, opening the link may bypass its network restrictions.\n\n${url}`,
-            [action],
-          );
-          if (choice === action) await this.#host.editor.openExternalUrl(url);
+          await this.#host.editor.openTranscriptUrl(url);
         } finally {
-          this.#confirmingTranscriptLink = false;
+          this.#openingTranscriptLink = false;
         }
         return;
       }

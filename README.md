@@ -120,7 +120,7 @@ Create, resume, switch, rename, and concurrently run independent Pi sessions. If
 Agent output stays readable instead of collapsing into plain text:
 
 - Full **Markdown** with sanitization and syntax-highlighted code fences.
-- **Link targets** — hover or focus a Markdown link to preview it. Right-click to copy its address or file path. Each time you open a web link from a message, FrostPi shows the full URL and asks for confirmation, including for trusted sites. VS Code may also ask about an untrusted domain.
+- **Link targets** — hover or focus a Markdown link to preview it. Right-click to copy its address or file path. VS Code checks web links against its Trusted Domains list. Trusted links open directly. For other domains, VS Code asks before opening the browser. FrostPi Desktop shows the full URL and asks each time.
 - **Mermaid** diagrams — incomplete fences remain plain source while streaming; complete ones render as diagrams.
 - **Math** via KaTeX — inline `$...$` and block `$$...$$` display formulas.
 - **Embedded images** — PNG, JPEG, WebP, GIF, AVIF, BMP, and SVG data with captions and the shared Lightbox. Local and remote image references stay as placeholders. Images supplied by Pi tools or attached to messages open in the image viewer.

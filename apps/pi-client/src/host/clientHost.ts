@@ -128,6 +128,8 @@ export interface HostEditorService {
   writeClipboard?(text: string): Promise<void>;
   /** Client validated the URL is http(s) before calling. */
   openExternalUrl?(url: string): Promise<void>;
+  /** Apply this host's link-opening policy to a validated HTTP(S) chat destination. */
+  openTranscriptUrl?(url: string): Promise<void>;
   openFolder?(fsPath?: string): Promise<void>;
   openSettings?(query: string): Promise<void>;
   openProxySettings?(): Promise<void>;

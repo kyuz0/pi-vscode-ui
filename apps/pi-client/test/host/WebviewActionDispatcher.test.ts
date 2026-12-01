@@ -149,37 +149,32 @@ describe("Session Tab Host authorization", () => {
     expect(registry.sessionView).not.toHaveBeenCalled();
   });
 
-  it("opens the exact URL once only after the user confirms it", async () => {
-    const openExternalUrl = vi.fn();
-    const showWarningDialog = vi.fn();
-    const { dispatcher, connection } = setup(true, fakeHost({ openExternalUrl }, { showWarningDialog }));
+  it("sends one validated destination to the host while an opening is pending and permits retry", async () => {
+    const openTranscriptUrl = vi.fn();
+    const { dispatcher, connection } = setup(true, fakeHost({ openTranscriptUrl }));
     const url = "https://example.com/docs?mode=guide#intro";
     const message = { type: "openTranscriptLink", bridgeVersion: BRIDGE_VERSION, url } as const;
-    showWarningDialog.mockResolvedValueOnce(undefined);
-    await dispatcher.dispatch(message, connection);
-    expect(showWarningDialog).toHaveBeenCalledWith(expect.stringContaining(url), ["Open in browser"]);
-    expect(showWarningDialog.mock.calls[0]?.[0]).toContain("If you run Pi in a sandbox");
-    expect(openExternalUrl).not.toHaveBeenCalled();
-
-    let confirm: (action: string) => void = () => undefined;
-    showWarningDialog.mockReturnValueOnce(new Promise<string>((resolve) => { confirm = resolve; }));
+    let rejectOpening!: (reason: Error) => void;
+    openTranscriptUrl.mockReturnValueOnce(new Promise<void>((_, reject) => { rejectOpening = reject; }));
     const pending = dispatcher.dispatch(message, connection);
     await dispatcher.dispatch(message, connection);
-    expect(showWarningDialog).toHaveBeenCalledTimes(2);
-    expect(openExternalUrl).not.toHaveBeenCalled();
-    confirm("Open in browser");
-    await pending;
-    expect(openExternalUrl).toHaveBeenCalledExactlyOnceWith(url);
+    expect(openTranscriptUrl).toHaveBeenCalledExactlyOnceWith(url);
+    rejectOpening(new Error("Browser unavailable"));
+    await expect(pending).rejects.toThrow("Browser unavailable");
+    await dispatcher.dispatch(message, connection);
+    expect(openTranscriptUrl).toHaveBeenCalledTimes(2);
   });
 
-  it("rejects a malformed or non-web transcript destination before asking", async () => {
-    const openExternalUrl = vi.fn();
-    const showWarningDialog = vi.fn();
-    const { dispatcher, connection } = setup(true, fakeHost({ openExternalUrl }, { showWarningDialog }));
-    await expect(dispatcher.dispatch({ type: "openTranscriptLink", bridgeVersion: BRIDGE_VERSION, url: "mailto:user@example.com" }, connection)).rejects.toThrow("Only HTTP(S)");
-    expect(showWarningDialog).not.toHaveBeenCalled();
-    expect(openExternalUrl).not.toHaveBeenCalled();
-  });
+  it.each(["mailto:user@example.com", "https://user@example.com/docs", "https://example.com/\npath"])(
+    "rejects an unsupported transcript URL before invoking the host: %j", async (url) => {
+      const openTranscriptUrl = vi.fn();
+      const { dispatcher, connection } = setup(true, fakeHost({ openTranscriptUrl }));
+      await expect(dispatcher.dispatch({ type: "openTranscriptLink", bridgeVersion: BRIDGE_VERSION, url }, connection))
+        .rejects.toThrow("Only HTTP(S)");
+      expect(openTranscriptUrl).not.toHaveBeenCalled();
+    },
+  );
+
   it("returns a correlated inline failure when the displayed Session changes before an image read", async () => {
     const { dispatcher, posted, connection } = setup();
     await dispatcher.dispatch({
