@@ -88,7 +88,7 @@ export function createClientHost(
       writeClipboard: (text) => toPromise(vscode.env.clipboard.writeText(text)).then(() => undefined),
       openExternalUrl: (url) => toPromise(vscode.env.openExternal(vscode.Uri.parse(url, true))).then(() => undefined),
       // The URL string lets VS Code show the full query and fragment in its Trusted Domains prompt.
-      openTranscriptUrl: (url) => toPromise(vscode.commands.executeCommand<void>("vscode.open", url)),
+      openTranscriptUrl: (url) => toPromise(vscode.commands.executeCommand<void>("vscode.open", url)).then(() => undefined),
       openFolder: (fsPath) => fsPath === undefined
         ? toPromise(vscode.commands.executeCommand("vscode.openFolder")).then(() => undefined)
         : toPromise(vscode.commands.executeCommand("vscode.openFolder", workspaceUriForPath(fsPath))).then(() => undefined),
