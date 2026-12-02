@@ -65,9 +65,10 @@ const MAX_STEP_LABEL_LENGTH = 72;
  *   runs, after it has ended, and inside an opened summary. Replies, notices and
  *   structural markers stay visible and end the run before them. The key keeps its
  *   name from when it covered running turns only.
- * - `collapseTurnTrace` folds tools, reasoning, interim replies and notices before
- *   a finished turn's final reply into one summary. Tool calls with images stay
- *   visible outside that summary and separate adjacent runs of steps.
+ * - `collapseTurnTrace` decides whether a turn that has ended folds everything before
+ *   its final reply (tools, reasoning, interim replies and notices) into one summary,
+ *   as only the last reply is the model's answer to the user. It says nothing about
+ *   how the rows inside that summary are grouped.
  *
  * A summary that holds nothing but one run is that run: a group row inside it would
  * only repeat it, so opening the summary shows its steps directly. Runs below the
@@ -85,9 +86,11 @@ export function planTurnItems(
   const trace = !running && collapseTurnTrace ? planTurnTrace(turn) : null;
   if (!collapseRunningTurnTrace) return { trace, groups: null };
   if (!trace) return { trace: null, groups: planStepGroups([turn.items], running) };
-  const anchor = turn.items.findIndex((item) => item.id === trace.anchorItemId);
+  const traced = turn.items.filter((item) => trace.collapsedItemIds.has(item.id));
+  const onlySteps = traced.every((item) => item.type === "reasoning" || item.type === "tool");
   // Steps can follow the anchor when the turn ended after its last reply, for example stopped mid-tool.
-  return { trace, groups: planStepGroups([turn.items.slice(0, anchor), turn.items.slice(anchor + 1)], false, trace) };
+  const afterAnchor = turn.items.slice(turn.items.findIndex((item) => item.id === trace.anchorItemId) + 1);
+  return { trace, groups: planStepGroups([onlySteps ? [] : traced, afterAnchor], false) };
 }
 
 function planTurnTrace(turn: Pick<AgentTurnView, "status" | "items" | "startedAt" | "endedAt">): TurnTrace | null {
@@ -155,7 +158,7 @@ export function formatTraceSummaryLabel(summary: TurnTraceSummary): string {
 }
 
 /** Groups the runs of each section; a run never continues from one section into the next. */
-function planStepGroups(sections: ReadonlyArray<readonly AgentTurnItemView[]>, running: boolean, trace?: TurnTrace): TurnStepGroups | null {
+function planStepGroups(sections: ReadonlyArray<readonly AgentTurnItemView[]>, running: boolean): TurnStepGroups | null {
   const groupsByFirstItemId = new Map<string, TurnStepGroup>();
   const groupIdByItemId = new Map<string, string>();
   let run: Array<ReasoningActivityView | ToolActivityView> = [];
@@ -165,8 +168,6 @@ function planStepGroups(sections: ReadonlyArray<readonly AgentTurnItemView[]>, r
     run = [];
     const first = steps[0];
     if (!first || steps.length < MIN_GROUP_STEPS) return;
-    // The trace already provides the row for a single uninterrupted run.
-    if (trace?.firstCollapsedItemId === first.id && steps.length === trace.collapsedItemIds.size) return;
     const active = running && steps.some(isStepInProgress);
     groupsByFirstItemId.set(first.id, {
       id: first.id,
@@ -180,8 +181,8 @@ function planStepGroups(sections: ReadonlyArray<readonly AgentTurnItemView[]>, r
 
   for (const items of sections) {
     for (const item of items) {
-      // Keep image-bearing tools visible alongside replies, notices and structural markers.
-      if (item.type === "reasoning" || (item.type === "tool" && !hasToolImages(item))) run.push(item);
+      // Replies, notices and structural markers stay visible and end the run before them.
+      if (item.type === "reasoning" || item.type === "tool") run.push(item);
       else closeRun();
     }
     closeRun();
@@ -251,12 +252,7 @@ function isAgentActivity(item: AgentTurnView["items"][number]): item is AgentAct
   return item.type === "reasoning" || item.type === "response" || item.type === "tool";
 }
 
-function hasToolImages(item: ToolActivityView): boolean {
-  return item.tool.state === "bound" && Boolean(item.tool.images?.length);
-}
-
 function isTraceItem(item: AgentTurnItemView): item is AgentActivityView | SessionNoticeView {
-  if (item.type === "tool" && hasToolImages(item)) return false;
   return isAgentActivity(item) || item.type === "notice";
 }
 

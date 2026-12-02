@@ -156,6 +156,10 @@ export class SessionRuntime {
     return this.#viewState.read(this.#conversation.read(), this.#queuedPromptRecovery?.view);
   }
 
+  toolImage(toolCallId: string, imageId: string) {
+    return this.#conversation.toolImage(toolCallId, imageId);
+  }
+
   get snapshot(): SessionViewModel {
     return structuredClone(this.view);
   }
