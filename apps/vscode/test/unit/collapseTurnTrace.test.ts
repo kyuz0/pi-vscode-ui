@@ -154,12 +154,12 @@ describe("collapseRunningTurnTrace and collapseTurnTrace, in each combination", 
     expect(planTurnItems(turn("aborted", stoppedItems, 0, 1_000), true, false).groups).toBeNull();
   });
 
-  it.each([false, true])("preserves separate runs around a tool image inside an opened trace (interim reply=%s)", (interim) => {
+  it.each([false, true])("folds image-bearing tools with surrounding steps inside an opened trace (interim reply=%s)", (interim) => {
     const image: AgentTurnItemView = {
       type: "tool", id: "image", timestamp: 0,
       tool: {
         state: "bound", id: "image", name: "read", label: "read", args: {}, startedAt: 0, status: "complete", isError: false,
-        images: [{ id: "thumbnail", name: "Image 1", mimeType: "image/png", dataUrl: "data:image/png;base64,AA==", size: 1 }],
+        images: [{ id: "thumbnail", name: "Image 1", mimeType: "image/png", size: 1 }],
       },
     };
     const steps = [tool("a"), reasoning("b"), image, reasoning("c"), tool("d")];
@@ -168,9 +168,9 @@ describe("collapseRunningTurnTrace and collapseTurnTrace, in each combination", 
     const finishedPlan = planTurnItems(turn("completed", [...steps, response("final")]), true, true);
 
     expect(finishedPlan.trace).not.toBeNull();
-    expect(finishedPlan.trace!.collapsedItemIds.has("image")).toBe(false);
-    expect(groupedRuns(runningPlan)).toEqual([["a", "b"], ["c", "d"]]);
-    expect(groupedRuns(finishedPlan)).toEqual(groupedRuns(runningPlan));
+    expect(finishedPlan.trace!.collapsedItemIds.has("image")).toBe(true);
+    expect(groupedRuns(runningPlan)).toEqual([["a", "b", "image", "c", "d"]]);
+    expect(groupedRuns(finishedPlan)).toEqual(interim ? [["a", "b", "image", "c", "d"]] : []);
   });
 
   it("does not group the summary's steps with its last step when a stopped turn has no reply", () => {
