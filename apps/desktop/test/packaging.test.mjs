@@ -38,11 +38,13 @@ function fixtureArchive(version = productVersion(), source) {
 }
 
 describe("Desktop packaging commands", () => {
-  it.each([
+  const invalidInvocations = [
     ["build.mjs", ["--skip-build"]],
     ["package-app.mjs", ["--skip-build"]],
     ["prepare-release.mjs", ["v0.16.0", "--unknown"]],
-  ])("rejects unsupported arguments before doing work: %s", (script, args) => {
+    ["manual-smoke.mjs", ["--unknown"]],
+  ].flatMap(([script, args]) => [false, true].map((linked) => [script, args, linked]));
+  it.each(invalidInvocations)("rejects unsupported arguments before doing work: %s %j (linked: %s)", (script, args, linked) => {
     // A regressed argument guard must not start a real native build or replace a ZIP.
     const directory = temporaryDirectory();
     writeFileSync(join(directory, "package.json"), '{"name":"command-fixture","private":true}\n');
@@ -54,12 +56,19 @@ describe("Desktop packaging commands", () => {
       }
     }
     symlinkSync(join(repositoryRoot, "node_modules"), join(directory, "node_modules"), "junction");
-    const child = spawnSync(process.execPath, [join(directory, "apps/desktop/scripts", script), ...args], {
+    let entryRoot = directory;
+    if (linked) {
+      entryRoot = join(temporaryDirectory(), "linked");
+      symlinkSync(directory, entryRoot, "junction");
+    }
+    const child = spawnSync(process.execPath, [join(entryRoot, "apps/desktop/scripts", script), ...args], {
       cwd: join(directory, "apps/desktop"), encoding: "utf8", windowsHide: true, timeout: 10_000,
     });
     expect(child.error).toBeUndefined();
     expect(child.status, child.stderr).toBe(1);
-    expect(child.stderr).toContain("Usage:");
+    expect(child.stderr).toContain(script === "manual-smoke.mjs"
+      ? (process.platform === "win32" && process.arch === "x64" ? "Supported option: --reopen" : "Manual Desktop smoke supports Windows x64 only.")
+      : "Usage:");
     expect(child.stdout).not.toMatch(/Packaged |Prepared |\[build/);
   });
 });

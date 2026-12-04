@@ -1,9 +1,20 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+export function isDirectInvocation(moduleUrl, entry = process.argv[1]) {
+  if (!entry) return false;
+  try {
+    // Node resolves module symlinks, including macOS's /var -> /private/var.
+    return realpathSync(fileURLToPath(moduleUrl)) === realpathSync(entry);
+  } catch (error) {
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") return false;
+    throw error;
+  }
+}
 
 export function run(command, args, options = {}) {
   const result = spawnSync(command, args, {

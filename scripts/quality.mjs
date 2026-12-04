@@ -1,7 +1,6 @@
 import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 
-import { assertNoArguments, root, run } from "./lib.mjs";
+import { assertNoArguments, isDirectInvocation, root, run } from "./lib.mjs";
 import { packagesForScope } from "./workspaces.mjs";
 
 const targets = new Set(["lint", "typecheck", "test"]);
@@ -19,8 +18,7 @@ export function runQuality(target, { scope = "all" } = {}) {
   }
 }
 
-const invokedDirectly = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
-if (invokedDirectly) {
+if (isDirectInvocation(import.meta.url)) {
   const usage = `node scripts/quality.mjs <${[...targets].join("|")}>`;
   const [target, ...args] = process.argv.slice(2);
   assertNoArguments(usage, args);

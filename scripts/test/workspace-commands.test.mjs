@@ -3,9 +3,10 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { after, test } from "node:test";
 
-import { root, run } from "../lib.mjs";
+import { isDirectInvocation, root, run } from "../lib.mjs";
 import { packagesForScope } from "../workspaces.mjs";
 
 test("Node orchestration preserves arguments containing spaces", () => {
@@ -34,6 +35,25 @@ for (const name of readdirSync(resolve(root, "scripts"))) {
   if (name.endsWith(".mjs")) copyFileSync(resolve(root, "scripts", name), join(fixtureRoot, "scripts", name));
 }
 symlinkSync(resolve(root, "node_modules"), join(fixtureRoot, "node_modules"), "junction");
+const linkedRoot = `${fixtureRoot}-linked`;
+symlinkSync(fixtureRoot, linkedRoot, "junction");
+after(() => rmSync(linkedRoot, { recursive: true, force: true }));
+
+test("entry detection handles missing arguments and import-only modules", () => {
+  assert.equal(isDirectInvocation(import.meta.url, new URL(import.meta.url)), true);
+  assert.equal(isDirectInvocation(import.meta.url, ""), false);
+  assert.equal(isDirectInvocation(import.meta.url, join(fixtureRoot, "missing.mjs")), false);
+  const script = join(linkedRoot, "scripts/build.mjs");
+  const child = spawnSync(process.execPath, ["--input-type=module", "-e", `await import(${JSON.stringify(pathToFileURL(script).href)}); console.log('IMPORTED');`], { encoding: "utf8" });
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(child.stdout.trim(), "IMPORTED");
+});
+
+test("entry detection preserves filesystem errors", { skip: process.platform === "win32" }, () => {
+  const loop = join(fixtureRoot, "loop");
+  symlinkSync(loop, loop);
+  assert.throws(() => isDirectInvocation(import.meta.url, loop), { code: "ELOOP" });
+});
 
 const invalidInvocations = [
   ["scripts/build.mjs", ["--vscdoe"], /Unknown option/],
@@ -50,11 +70,13 @@ const invalidInvocations = [
 ];
 
 for (const [script, args, expectedError] of invalidInvocations) {
-  test(`${script} rejects ${args.join(" ")} before doing work`, () => {
-    const result = spawnSync(process.execPath, [script, ...args], { cwd: fixtureRoot, encoding: "utf8", timeout: 10_000 });
-    assert.equal(result.error, undefined);
-    assert.notEqual(result.status, 0);
-    assert.match(result.stderr, expectedError);
-    assert.doesNotMatch(result.stdout, /\[build(?::js)?\]|\[check\]|> .* (?:build|lint|test|clean)|Created |Packaged /);
-  });
+  for (const [label, directory] of [["direct", fixtureRoot], ["linked", linkedRoot]]) {
+    test(`${label} ${script} rejects ${args.join(" ")} before doing work`, () => {
+      const result = spawnSync(process.execPath, [join(directory, script), ...args], { cwd: fixtureRoot, encoding: "utf8", timeout: 10_000 });
+      assert.equal(result.error, undefined);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, expectedError);
+      assert.doesNotMatch(result.stdout, /\[build(?::js)?\]|\[check\]|> .* (?:build|lint|test|clean)|Created |Packaged /);
+    });
+  }
 }
