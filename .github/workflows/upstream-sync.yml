@@ -1,0 +1,70 @@
+name: Prepare upstream sync
+
+on:
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: frostpi-upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'kyuz0/pi-vscode-ui'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Merge upstream into a draft review branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          branch=codex/upstream-sync
+          git remote add upstream https://github.com/frostime/pi-vscode-ui.git
+          git fetch --no-tags upstream main
+          if git merge-base --is-ancestor upstream/main origin/main; then
+            echo 'Main already includes upstream main.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          status=0
+          git ls-remote --exit-code origin "refs/heads/$branch" > "$RUNNER_TEMP/sync-branch" || status=$?
+          if [[ "$status" == 0 ]]; then
+            git fetch origin "$branch"
+            git switch -c "$branch" "origin/$branch"
+          elif [[ "$status" == 2 ]]; then
+            git switch -c "$branch" origin/main
+          else
+            echo 'Could not inspect the existing upstream sync branch.' >&2
+            exit "$status"
+          fi
+          for revision in origin/main upstream/main; do
+            if ! git -c core.hooksPath=/dev/null merge --no-edit "$revision"; then
+              git merge --abort
+              echo "Upstream sync conflicts with $revision. Resolve the conflicts before updating $branch; the published branch was preserved." >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+          done
+          candidate=$(git rev-parse HEAD)
+          declined=$(gh pr list --head "$branch" --base main --state closed --json number,mergedAt,headRefOid \
+            --jq ".[] | select(.mergedAt == null and .headRefOid == \"$candidate\") | .number")
+          if [[ -n "$declined" ]]; then
+            echo 'This upstream candidate already has a closed, unmerged review. No new PR was created.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git push origin "HEAD:refs/heads/$branch"
+          number=$(gh pr list --head "$branch" --base main --state open --json number --jq '.[0].number // empty')
+          if [[ -z "$number" ]]; then
+            gh pr create --draft --head "$branch" --base main \
+              --title 'Sync upstream FrostPi changes' \
+              --body 'Merge current upstream main while retaining the fork changes. Review the combined diff and run CI before merging. Conflicts require manual resolution; this workflow never updates main.'
+          fi
