@@ -40,12 +40,19 @@ symlinkSync(fixtureRoot, linkedRoot, "junction");
 after(() => rmSync(linkedRoot, { recursive: true, force: true }));
 
 test("entry detection handles missing arguments and import-only modules", () => {
+  assert.equal(isDirectInvocation(import.meta.url, new URL(import.meta.url)), true);
   assert.equal(isDirectInvocation(import.meta.url, ""), false);
   assert.equal(isDirectInvocation(import.meta.url, join(fixtureRoot, "missing.mjs")), false);
   const script = join(linkedRoot, "scripts/build.mjs");
   const child = spawnSync(process.execPath, ["--input-type=module", "-e", `await import(${JSON.stringify(pathToFileURL(script).href)}); console.log('IMPORTED');`], { encoding: "utf8" });
   assert.equal(child.status, 0, child.stderr);
   assert.equal(child.stdout.trim(), "IMPORTED");
+});
+
+test("entry detection preserves filesystem errors", { skip: process.platform === "win32" }, () => {
+  const loop = join(fixtureRoot, "loop");
+  symlinkSync(loop, loop);
+  assert.throws(() => isDirectInvocation(import.meta.url, loop), { code: "ELOOP" });
 });
 
 const invalidInvocations = [

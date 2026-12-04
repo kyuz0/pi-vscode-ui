@@ -42,6 +42,7 @@ describe("Desktop packaging commands", () => {
     ["build.mjs", ["--skip-build"]],
     ["package-app.mjs", ["--skip-build"]],
     ["prepare-release.mjs", ["v0.16.0", "--unknown"]],
+    ["manual-smoke.mjs", ["--unknown"]],
   ].flatMap(([script, args]) => [false, true].map((linked) => [script, args, linked]));
   it.each(invalidInvocations)("rejects unsupported arguments before doing work: %s %j (linked: %s)", (script, args, linked) => {
     // A regressed argument guard must not start a real native build or replace a ZIP.
@@ -65,7 +66,9 @@ describe("Desktop packaging commands", () => {
     });
     expect(child.error).toBeUndefined();
     expect(child.status, child.stderr).toBe(1);
-    expect(child.stderr).toContain("Usage:");
+    expect(child.stderr).toContain(script === "manual-smoke.mjs"
+      ? (process.platform === "win32" && process.arch === "x64" ? "Supported option: --reopen" : "Manual Desktop smoke supports Windows x64 only.")
+      : "Usage:");
     expect(child.stdout).not.toMatch(/Packaged |Prepared |\[build/);
   });
 });
