@@ -2,6 +2,14 @@ name: Dependency review
 
 on:
   pull_request:
+  workflow_dispatch:
+    inputs:
+      base_sha:
+        description: Full base commit SHA
+        required: true
+      candidate_sha:
+        description: Full candidate commit SHA
+        required: true
 
 permissions:
   contents: read
@@ -11,4 +19,31 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/dependency-review-action@v5
+        if: ${{ !github.event.repository.fork }}
+      # GitHub's dependency comparison API returns 403 for fork repositories.
+      - uses: pnpm/action-setup@v6
+        if: ${{ github.event.repository.fork }}
+      - uses: actions/setup-node@v7
+        if: ${{ github.event.repository.fork }}
+        with:
+          node-version: 22
+      - name: Fetch the proposed merge as data
+        if: ${{ github.event.repository.fork }}
+        env:
+          CANDIDATE_SHA: ${{ inputs.candidate_sha || github.sha }}
+        run: |
+          [[ "$CANDIDATE_SHA" =~ ^[a-f0-9]{40}$ ]] || { echo 'A full candidate commit SHA is required.' >&2; exit 1; }
+          git fetch --no-tags origin "$CANDIDATE_SHA"
+          echo "CANDIDATE_SHA=$CANDIDATE_SHA" >> "$GITHUB_ENV"
+      - name: Review dependency advisories against the PR base
+        if: ${{ github.event.repository.fork }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || inputs.base_sha }}
+        run: |
+          node --test scripts/test/dependency-audit.test.mjs
+          node scripts/review-dependencies.mjs "$BASE_SHA" "$CANDIDATE_SHA"
