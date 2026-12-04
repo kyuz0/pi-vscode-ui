@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { auditFindings, introducedFindings } from "../dependency-audit.mjs";
 
@@ -44,7 +45,7 @@ test("the command preserves registry errors and rejects unreadable or inconsiste
       [JSON.stringify(clean), 0, /No newly vulnerable dependency paths/],
     ]) {
       writeFileSync(join(directory, "pnpm"), `#!${process.execPath}\nprocess.stdout.write(${JSON.stringify(output)}); process.exitCode = ${status};\n`, { mode: 0o755 });
-      const result = spawnSync(process.execPath, ["scripts/review-dependencies.mjs", revision, revision], {
+      const result = spawnSync(process.execPath, [fileURLToPath(new URL("../review-dependencies.mjs", import.meta.url)), revision, revision], {
         encoding: "utf8", env: { ...process.env, PATH: `${directory}${delimiter}${process.env.PATH}` },
       });
       assert.equal(result.error, undefined);
