@@ -1,8 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 
-import { root, run } from "./lib.mjs";
+import { isDirectInvocation, root, run } from "./lib.mjs";
 import { productsForScope, scopeFromArgs } from "./workspaces.mjs";
 
 // SPEC: This internal build is deliberately Rust-free for check/check:vscode.
@@ -22,6 +21,6 @@ export function buildJavaScript(scope = "all") {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (isDirectInvocation(import.meta.url)) {
   buildJavaScript(scopeFromArgs(process.argv.slice(2)));
 }

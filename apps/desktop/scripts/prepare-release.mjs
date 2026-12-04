@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-import { basename, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { basename } from "node:path";
+import { isDirectInvocation } from "../../../scripts/lib.mjs";
 import AdmZip from "adm-zip";
 import { buildSource, sha256, verifyArchive } from "./archive-contract.mjs";
 import { distributedArchive } from "./packaging.mjs";
@@ -24,7 +24,7 @@ export function prepareReleaseAssets(archive, tag, expectedCommit) {
   return { archive, checksum };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (isDirectInvocation(import.meta.url)) {
   assert.equal(process.argv.length, 3, "Usage: node apps/desktop/scripts/prepare-release.mjs <tag>");
   const source = buildSource();
   assert.equal(source.dirty, false, "Prepare Desktop release assets from a clean Git checkout");

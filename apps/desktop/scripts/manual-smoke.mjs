@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { isDirectInvocation } from "../../../scripts/lib.mjs";
 import AdmZip from "adm-zip";
 import { sha256, verifyArchive } from "./archive-contract.mjs";
 import { artifactsRoot, distributedArchive, repositoryRoot } from "./packaging.mjs";
@@ -40,7 +40,7 @@ export function prepareManualSmoke({ archive, recordFile, reopen = false }) {
   return record;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (isDirectInvocation(import.meta.url)) {
   if (process.platform !== "win32" || process.arch !== "x64") throw new Error("Manual Desktop smoke supports Windows x64 only.");
   const args = process.argv.slice(2);
   assert.ok(args.every((arg) => arg === "--reopen"), "Supported option: --reopen");
