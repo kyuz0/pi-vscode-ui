@@ -1,3 +1,9 @@
 packages:
   - apps/*
   - packages/*
+# Keep dependency install scripts disabled for the packages previously skipped by pnpm.
+# New script-bearing dependencies still require an explicit policy decision.
+allowBuilds:
+  '@vscode/vsce-sign': false
+  esbuild: false
+  keytar: false
