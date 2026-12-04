@@ -3,14 +3,14 @@ title: Development Workflow
 description: Workspace setup, product builds and startup, settings generation and shared-source resolution.
 scope:
   - /**
-updated: 2026-11-03
+updated: 2026-12-04
 ---
 
 # Development Workflow
 
 ## Workspace setup
 
-Use Node 20.19+ and the repository's pnpm 10 version. Install once from the repository root:
+Use Node 20.19+ and the exact pnpm version declared by `package.json`. Install once from the repository root:
 
 ```bash
 pnpm install --frozen-lockfile
