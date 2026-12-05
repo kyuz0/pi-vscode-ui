@@ -10,7 +10,7 @@ import { VSCODE_CLIENT_UI_CAPABILITIES } from "../../src/shared/model/clientUiCa
 import type { WebviewSurface } from "../../src/shared/model/webviewPresentationModel.js";
 import type { ClientHost, HostEventEmitter } from "../../src/host/clientHost.js";
 import { SessionRegistry } from "../../src/host/SessionRegistry.js";
-import { ComposerDraftCache } from "../../src/host/bridge/ComposerDraftCache.js";
+import { createComposerDraftCache } from "../../src/host/bridge/ComposerDraftCache.js";
 import { WebviewActionDispatcher } from "../../src/host/bridge/WebviewActionDispatcher.js";
 import { WebviewConnection } from "../../src/host/bridge/WebviewConnection.js";
 import { WorkspaceFileSearch } from "../../src/host/file-search/WorkspaceFileSearch.js";
@@ -29,6 +29,7 @@ class Emitter<T> implements HostEventEmitter<T> {
 export async function queuedRecoveryHost(runtime: "pi" | "oh-my-pi" = "pi", flags: (directory: string) => string[] = () => []) {
   const directory = await mkdtemp(join(tmpdir(), "frostpi-recovery-host-"));
   const errors: unknown[] = [];
+  const stored = new Map<string, unknown>();
   const executable = fileURLToPath(new NodeURL("./queued-pi.cjs", import.meta.url));
   const configuration: Record<string, unknown> = {
     "pi.executable": executable,
@@ -39,7 +40,13 @@ export async function queuedRecoveryHost(runtime: "pi" | "oh-my-pi" = "pi", flag
   const host: ClientHost = {
     capabilities: VSCODE_CLIENT_UI_CAPABILITIES,
     createEventEmitter: <T>() => new Emitter<T>(), clientVersion: () => "test",
-    storage: { get: () => undefined, update: async () => {} },
+    storage: {
+      get: <T>(key: string) => stored.get(key) as T | undefined,
+      update: (key, value) => {
+        stored.set(key, structuredClone(value));
+        return Promise.resolve();
+      },
+    },
     proxyCredentials: { get: () => Promise.resolve(undefined) },
     configuration: { getConfiguration: (section) => ({
       get: <T>(key: string, fallback?: T): T => ((section === "frostpi" ? configuration[key] : undefined) ?? fallback) as T,
@@ -63,7 +70,7 @@ export async function queuedRecoveryHost(runtime: "pi" | "oh-my-pi" = "pi", flag
       { cwd: directory, workspaceFolderCwd: directory, directoryName: "test", isCurrent: true },
     ] }),
   });
-  const drafts = new ComposerDraftCache(host);
+  const drafts = createComposerDraftCache(host, registry, logger);
   const panels = new Map<string, WebviewConnection>();
   const connections = new Set<WebviewConnection>();
   let sidebar: WebviewConnection | undefined;
@@ -80,6 +87,7 @@ export async function queuedRecoveryHost(runtime: "pi" | "oh-my-pi" = "pi", flag
     else sidebar?.post({ type: "draftReplacement", sessionId, draft });
   });
   drafts.onDidOwnershipChange((sessionId) => { for (const connection of connections) connection.refreshDraftOwnership(sessionId); });
+  drafts.onDidRestoreText(restored => { for (const connection of connections) connection.textDraftRestored(restored); });
   const sessionId = await registry.createSession();
   if (!sessionId) throw new Error("Test session was not created.");
 
@@ -126,11 +134,11 @@ export async function queuedRecoveryHost(runtime: "pi" | "oh-my-pi" = "pi", flag
     };
   }
   return {
-    directory, registry, drafts, sessionId, errors, presentation,
+    directory, host, registry, drafts, sessionId, errors, presentation,
     async dispose() {
       await registry.dispose();
       for (const connection of connections) connection.dispose();
-      drafts.dispose();
+      await drafts.dispose();
       // This exact directory was created above solely for this controlled child.
       await rm(directory, { recursive: true, force: true });
     },

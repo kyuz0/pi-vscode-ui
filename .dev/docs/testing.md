@@ -5,7 +5,7 @@ scope:
   - /apps/**/test/**
   - /packages/**/test/**
   - /scripts/test/**
-updated: 2026-11-03
+updated: 2026-12-04
 ---
 
 # Testing Strategy
@@ -32,6 +32,8 @@ pnpm --dir <package> exec vitest <test-file>       # watch
 ```
 
 Finish shared boundary/assembly changes with `pnpm check`: version policy, lint, types, tests (including engineering scripts), both JS builds and extension bundle budgets. `pnpm check:vscode` excludes Desktop-only packages. Neither gate runs Rust, GUI smoke, E2E or packaged verification; select those explicitly below.
+
+Run the affected package’s existing lint command after each test or fixture edit, before starting a longer test run. For example, `pnpm --dir apps/pi-client lint` checks shared Host fixtures; `pnpm --dir apps/vscode lint` checks component tests. Keep lint rules enabled for tests. Use `Promise.resolve()` for synchronous fixtures implementing an asynchronous interface, and keep mock functions in local variables so assertions do not detach methods from their objects. The final check must run after the last edit; earlier passing results do not cover later changes. If the full check stops at one package, run the remaining affected suites independently to collect their failures before repeating the complete gate.
 
 Shared UI changes affecting host-supplied themes, typography, resource URLs or shell integration need Desktop build/smoke. A component-private style edit alone does not; use focused tests and the [UI spec](design/ui-spec.md) for appearance, keyboard and narrow-width checks. DOM tests cannot establish rendered fonts or native resource loading.
 

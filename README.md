@@ -160,6 +160,8 @@ Paste PNG, JPEG, or WebP images directly into the composer.
 
 File references inserted from the editor menu or `@` completion appear as tags in the input and sent messages. Hover for the full path, click the filename to edit it, or use × to remove it. FrostPi sends the complete path and selected line range, without inserting file contents. Ordinary backticked code stays plain.
 
+In VS Code, unsent prompt text is saved locally for each chat as you type. When the input is empty, press **↑** or choose **Recover last draft** to bring back the last cleared or submitted text without sending it. Temporary chats stay memory-only; image attachments are not restored after restarting the editor.
+
 Use `/` completion for Pi extension commands, prompt templates, skills, and FrostPi-local actions.
 
 Use `@Selection`, `@CurrentFile`, or `@path/to/file` for workspace references. Pi decides whether to read the referenced file.

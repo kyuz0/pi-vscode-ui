@@ -7,7 +7,7 @@ import type { SessionViewModel } from "$shared/model/sessionViewModel";
 
 import { clientCapabilities } from "../state/clientCapabilities.svelte";
 import { applyComposerSeed } from "../features/composer/composerSeedClient";
-import { applyHostDraft, insertDraftText, mergeRecoveredDraftContent, setDraftText } from "../features/composer/composerDraftSync";
+import { applyHostDraft, applyTextCheckpoint, applyTextRestoration, insertDraftText, mergeRecoveredDraftContent, setDraftText } from "../features/composer/composerDraftSync";
 import { deliverWorkspaceFileSuggestions } from "../features/composer/fileSuggestionClient";
 import { promptSubmissionResult } from "../features/composer/promptSubmissionStore.svelte";
 import { claimQueuedPromptRecoveryResult } from "../features/composer/queuedPromptRecoveryStore.svelte";
@@ -26,6 +26,9 @@ export function applyHostMessage(message: HostToWebviewMessage): void {
       break;
     case "snapshot":
       presentationStore.set(message.presentation);
+      if (message.presentation.displayedSession && message.textCheckpoint) {
+        applyTextCheckpoint(message.presentation.displayedSession.id, message.textCheckpoint);
+      }
       if (message.presentation.displayedSession && message.draft) {
         applyHostDraft(message.presentation.displayedSession.id, message.draft);
       }
@@ -47,6 +50,9 @@ export function applyHostMessage(message: HostToWebviewMessage): void {
     }
     case "draftReplacement":
       applyHostDraft(message.sessionId, message.draft);
+      break;
+    case "textDraftRestored":
+      applyTextRestoration(message.sessionId, message.checkpoint, message.clearedRevision, get(presentationStore).composerDraftAuthority);
       break;
     case "replaceComposerText":
       setDraftText(message.sessionId, "webview", message.text);

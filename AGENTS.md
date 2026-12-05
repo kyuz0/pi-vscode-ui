@@ -14,6 +14,7 @@ The project has two parts: a VS Code extension as the primary product, and a Des
 
 ## Tooling traps
 
+- Run the affected package’s lint check after editing tests or fixtures and before longer test runs; see `.dev/docs/testing.md`. Keep the existing lint rules enabled.
 - Install workspace dependencies from the repository root, not inside an app. Packages own local scripts; root scripts orchestrate them. See [development](.dev/docs/development.md).
 - FrostPi setting definitions/defaults come from `apps/vscode/package.json`. After changing them, run `node apps/pi-client/scripts/generate-setting-defaults.mjs` and include the generated files; builds reject stale output. Native VS Code settings have a separate source.
 - For readme, maintain `README.md`(github repo), and `apps/vscode/README.md`(vscode marketplace).

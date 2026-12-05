@@ -7,4 +7,5 @@ export const DESKTOP_CLIENT_UI_CAPABILITIES = {
   openReferencedLocation: true, // Code opens in VS Code; documents and directories use the system handler.
   nativeLinkContextMenu: false, // WebView2 contributes no link menu; shared Markdown offers the copy menu.
   exportDiagnostics: false, // Desktop diagnostics export is not implemented in this preview.
+  persistentComposerText: false, // Its bounded metadata store does not store prompt content.
 } satisfies ClientUiCapabilities;

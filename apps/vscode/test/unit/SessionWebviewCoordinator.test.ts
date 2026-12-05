@@ -44,6 +44,21 @@ vi.mock("vscode", () => ({
 
 const { SessionWebviewCoordinator, referenceDestinationItems } = await import("../../src/extension/webview-host/SessionWebviewCoordinator.js");
 
+function draftHost() {
+  const saved = new Map<string, unknown>();
+  return {
+    createEventEmitter: <T>() => new vscodeMock.EventEmitter<T>(),
+    storage: {
+      get: <T>(key: string) => saved.get(key) as T | undefined,
+      update: (key: string, value: unknown) => {
+        saved.set(key, structuredClone(value));
+        return Promise.resolve();
+      },
+    },
+    window: { showError: vi.fn() },
+  } as never;
+}
+
 describe("Session Webview coordination", () => {
   it("closes the Session with its editor tab only when the setting asks for it", async () => {
     const vscode = await import("vscode");
@@ -59,6 +74,7 @@ describe("Session Webview coordination", () => {
       sessionView: (sessionId: string) => sessions.get(sessionId) ?? null,
       hasSession: (sessionId: string) => sessions.has(sessionId),
       retainProvisionalSession: vi.fn(),
+      retainComposerDraft: vi.fn(() => Promise.resolve()),
       configurationScope: () => "/main",
       closeSession: vi.fn(() => Promise.resolve()),
       onDidChange: registryEvents.change.event,
@@ -72,7 +88,7 @@ describe("Session Webview coordination", () => {
       { error: vi.fn(), info: vi.fn() } as never,
       {} as never,
       () => Promise.resolve(undefined),
-      { createEventEmitter: <T>() => new vscodeMock.EventEmitter<T>() } as never,
+      draftHost(),
     );
     const createPanel = vi.mocked(vscode.window.createWebviewPanel);
     const closeTab = (panelIndex: number) => {
@@ -98,7 +114,7 @@ describe("Session Webview coordination", () => {
     closeTab(-1);
     await vi.waitFor(() => expect(registry.closeSession).toHaveBeenCalledWith("two"));
     vi.mocked(vscode.workspace.getConfiguration).mockImplementation((() => ({ get: (_key: string, fallback: unknown) => fallback })) as never);
-    coordinator.dispose();
+    await coordinator.dispose();
   });
 
   it("delivers Registry toasts once to the Sidebar and never duplicates them in panels", async () => {
@@ -124,6 +140,7 @@ describe("Session Webview coordination", () => {
       sessionView: (sessionId: string) => sessions.get(sessionId) ?? null,
       hasSession: (sessionId: string) => sessions.has(sessionId),
       retainProvisionalSession: vi.fn(),
+      retainComposerDraft: vi.fn(() => Promise.resolve()),
       onDidChange: registryEvents.change.event,
       onDidToast: registryEvents.toast.event,
       onDidSetComposerText: registryEvents.composer.event,
@@ -133,7 +150,7 @@ describe("Session Webview coordination", () => {
       { error: vi.fn(), info: vi.fn() } as never,
       {} as never,
       () => Promise.resolve(undefined),
-      { createEventEmitter: <T>() => new vscodeMock.EventEmitter<T>() } as never,
+      draftHost(),
     );
     const sidebarMessages: unknown[] = [];
     coordinator.attachSidebar(sidebarEndpoint(sidebarMessages) as never);
@@ -151,7 +168,7 @@ describe("Session Webview coordination", () => {
     coordinator.detachSidebar();
     registryEvents.toast.fire({ level: "info", message: "Best effort only" });
     expect(panelMessages.filter((message) => (message as { type?: string }).type === "toast")).toEqual([]);
-    coordinator.dispose();
+    await coordinator.dispose();
   });
 
   it("hands the latest externalized draft back to the Sidebar when its panel closes", async () => {
@@ -174,6 +191,7 @@ describe("Session Webview coordination", () => {
       sessionView: (sessionId: string) => sessionId === session.id ? session : null,
       hasSession: (sessionId: string) => sessionId === session.id,
       retainProvisionalSession: vi.fn(),
+      retainComposerDraft: vi.fn(() => Promise.resolve()),
       onDidChange: registryEvents.change.event,
       onDidToast: registryEvents.toast.event,
       onDidSetComposerText: registryEvents.composer.event,
@@ -183,7 +201,7 @@ describe("Session Webview coordination", () => {
       { error: vi.fn(), info: vi.fn() } as never,
       {} as never,
       () => Promise.resolve(undefined),
-      { createEventEmitter: <T>() => new vscodeMock.EventEmitter<T>() } as never,
+      draftHost(),
     );
     const sidebarMessages: unknown[] = [];
     coordinator.attachSidebar(sidebarEndpoint(sidebarMessages) as never);
@@ -203,7 +221,7 @@ describe("Session Webview coordination", () => {
         && candidate.draft?.revision === 4
         && candidate.draft.text === "move me";
     })).toBe(true));
-    coordinator.dispose();
+    await coordinator.dispose();
   });
 
   it("creates a Session directly in a tab beside its source without changing the sidebar selection", async () => {
@@ -232,6 +250,7 @@ describe("Session Webview coordination", () => {
       sessionView: (sessionId: string) => sessions.get(sessionId) ?? null,
       hasSession: (sessionId: string) => sessions.has(sessionId),
       retainProvisionalSession: vi.fn(),
+      retainComposerDraft: vi.fn(() => Promise.resolve()),
       createSession,
       onDidChange: registryEvents.change.event,
       onDidToast: registryEvents.toast.event,
@@ -242,7 +261,7 @@ describe("Session Webview coordination", () => {
       { error: vi.fn(), info: vi.fn() } as never,
       {} as never,
       () => Promise.resolve(undefined),
-      { createEventEmitter: <T>() => new vscodeMock.EventEmitter<T>() } as never,
+      draftHost(),
     );
     const createWebviewPanel = vi.mocked((await import("vscode")).window.createWebviewPanel);
     coordinator.openPanel("source");
@@ -284,7 +303,7 @@ describe("Session Webview coordination", () => {
       selection: "preserve-sidebar-selection", workingDirectoryOf: "source",
     }));
     expect(createWebviewPanel.mock.calls.at(-1)?.[2]).toEqual({ viewColumn: 2, preserveFocus: false });
-    coordinator.dispose();
+    await coordinator.dispose();
   });
 
   it("distinguishes same-titled Sessions by surface and working directory", () => {

@@ -8,6 +8,9 @@ export interface DraftImage extends ComposerDraftImageView {
 
 export interface SessionDraft extends Omit<ComposerDraftView, "images"> {
   images: DraftImage[];
+  lastText?: string;
+  seedId?: string;
+  transientSeed?: boolean;
 }
 
 const drafts = writable<Record<string, SessionDraft>>({});
@@ -15,6 +18,10 @@ export { drafts as composerDrafts };
 
 export function getDraft(sessionId: string): SessionDraft {
   return get(drafts)[sessionId] ?? { revision: 0, text: "", images: [] };
+}
+
+export function hasDraft(sessionId: string): boolean {
+  return Object.hasOwn(get(drafts), sessionId);
 }
 
 export function replaceDraftLocally(sessionId: string, draft: SessionDraft): void {

@@ -1,6 +1,6 @@
 import type { ProviderUsageDescriptor, ProviderUsageResult } from "@frostime/provider-usage/types";
 import type { ChatTypographyView } from "../model/chatTypography.js";
-import type { ComposerDraftView } from "../model/composerDraftModel.js";
+import type { ComposerDraftView, ComposerTextCheckpoint } from "../model/composerDraftModel.js";
 import type { SubagentTranscriptView } from "../model/extensionUiModel.js";
 import type { ConversationItemView } from "../model/conversationModel.js";
 import type { SessionViewModel } from "../model/sessionViewModel.js";
@@ -58,10 +58,11 @@ export type HostToWebviewPayload =
   | { type: "usageProvidersResult"; requestId: string; providers: readonly ProviderUsageDescriptor[] }
   | { type: "providerUsageResult"; requestId: string; results: readonly ProviderUsageResult[] }
   | { type: "providerUsageError"; requestId: string; message: string }
-  | { type: "snapshot"; presentation: WebviewPresentationView; draft: ComposerDraftView | null }
+  | { type: "snapshot"; presentation: WebviewPresentationView; draft: ComposerDraftView | null; textCheckpoint?: ComposerTextCheckpoint | null }
   | { type: "setChatTypography"; typography: ChatTypographyView }
   | { type: "presentationDelta"; presentation: PresentationDeltaView }
   | { type: "draftReplacement"; sessionId: string; draft: ComposerDraftView }
+  | { type: "textDraftRestored"; sessionId: string; checkpoint: ComposerTextCheckpoint; clearedRevision: number }
   | { type: "replaceComposerText"; sessionId: string; text: string }
   | { type: "insertPromptText"; sessionId: string; text: string }
   | { type: "focusComposer" }

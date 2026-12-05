@@ -8,7 +8,7 @@ import type { WebviewToHostPayload } from "$shared/bridge/webviewToHost";
 import Composer from "$ui/features/composer/Composer.svelte";
 import { composerDrafts, getDraft, type DraftImage } from "$ui/features/composer/composerDraftStore.svelte";
 import { composerStreamingBehaviors } from "$ui/features/composer/composerStreamingBehaviorStore.svelte";
-import { setDraft } from "$ui/features/composer/composerDraftSync";
+import { clearDraft, setDraft, updateDraft } from "$ui/features/composer/composerDraftSync";
 import { promptSubmissionResult } from "$ui/features/composer/promptSubmissionStore.svelte";
 import type { LocalComposerCommands } from "$ui/features/composer/frostPiCommands";
 import { EMPTY_PRESENTATION, presentationStore, toastStore } from "$ui/state/sessionViewStore.svelte";
@@ -46,6 +46,10 @@ function composer(panel = false, localCommands = createVsCodeComposerCommands(),
   });
 }
 
+function hostActions() {
+  return bridge.post.mock.calls.map(([message]) => message).filter(message => message.type !== "checkpointComposerText");
+}
+
 function lastSubmission(): { requestId: string; text: string; images: unknown[] } {
   const message = bridge.post.mock.calls.map(([value]) => value).reverse().find((value) => value.type === "sendPrompt");
   if (message?.type !== "sendPrompt") throw new Error("Expected a synthetic prompt submission");
@@ -61,6 +65,56 @@ beforeEach(() => {
   bridge.post.mockReset();
 });
 afterEach(() => cleanup());
+
+it("checkpoints every edit immediately and keeps text separate while switching chats", async () => {
+  const view = composer();
+  let editor = EditorView.findFromDOM(view.getByRole("textbox", { name: "Message Pi" }))!;
+  editor.dispatch({ changes: { from: 0, insert: "first draft\n  α" } });
+  expect(bridge.post).toHaveBeenLastCalledWith({ type: "checkpointComposerText", sessionId: "session", revision: 1, text: "first draft\n  α" });
+  editor.dispatch({ changes: { from: editor.state.doc.length, insert: " more" } });
+  expect(bridge.post).toHaveBeenLastCalledWith({ type: "checkpointComposerText", sessionId: "session", revision: 2, text: "first draft\n  α more" });
+  await view.rerender({ session: session("other") });
+  await waitFor(() => expect(EditorView.findFromDOM(view.getByRole("textbox", { name: "Message Pi" }))!.state.doc.toString()).toBe(""));
+  editor = EditorView.findFromDOM(view.getByRole("textbox", { name: "Message Pi" }))!;
+  editor.dispatch({ changes: { from: 0, insert: "other draft" } });
+  await view.rerender({ session: session() });
+  await waitFor(() => expect(view.getByRole("textbox", { name: "Message Pi" }).textContent).toContain("first draft"));
+  expect(getDraft("other").text).toBe("other draft");
+  expect(getDraft("session").text).toBe("first draft\n  α more");
+});
+
+it("recovers the last cleared text with Up only from an empty, unlocked composer, without sending", async () => {
+  setDraft("session", "webview", { text: "long unsent draft", images: [] });
+  clearDraft("session", "webview");
+  const view = composer();
+  expect(view.getByRole("button", { name: "Recover last draft" })).toBeTruthy();
+  await fireEvent.keyDown(view.getByRole("textbox", { name: "Message Pi" }), { key: "ArrowUp", code: "ArrowUp", keyCode: 38 });
+  await waitFor(() => expect(getDraft("session").text).toBe("long unsent draft"));
+  expect(view.queryByRole("button", { name: "Recover last draft" })).toBeNull();
+  expect(bridge.post.mock.calls.some(([message]) => message.type === "sendPrompt")).toBe(false);
+  await fireEvent.keyDown(view.getByRole("textbox", { name: "Message Pi" }), { key: "ArrowUp", code: "ArrowUp", keyCode: 38 });
+  expect(getDraft("session").text).toBe("long unsent draft");
+  clearDraft("session", "webview");
+  updateDraft("session", "webview", draft => ({ ...draft, images: [image] }));
+  await tick();
+  expect(view.queryByRole("button", { name: "Recover last draft" })).toBeNull();
+});
+
+it("restores a rejected send only into its originating chat after switching to another chat", async () => {
+  setDraft("session", "webview", { text: "A's prompt", images: [] });
+  const view = composer();
+  await fireEvent.click(view.getByRole("button", { name: "Send to Pi" }));
+  const request = lastSubmission();
+  setDraft("other", "webview", { text: "B's own text", images: [] });
+  clearDraft("other", "webview");
+  await view.rerender({ session: session("other") });
+  bridge.post.mockClear();
+  promptSubmissionResult.set({ requestId: request.requestId, ok: false, error: "synthetic failure" });
+  await waitFor(() => expect(getDraft("session").text).toBe("A's prompt"));
+  expect(getDraft("other").text).toBe("");
+  expect(getDraft("other").lastText).toBe("B's own text");
+  expect(bridge.post.mock.calls).toEqual([]);
+});
 
 it("submits the exact reference marker and path, and restores its chip after a failed send", async () => {
   const text = "Review ref:`reports/Long report.tex:23-23` without inserting its contents";
@@ -223,7 +277,7 @@ describe("explicit Composer host inputs", () => {
     editor.dispatch({ selection: { anchor: editor.state.doc.length } });
     await fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
     expect(editor.state.doc.toString()).toBe("First line\n");
-    expect(bridge.post).not.toHaveBeenCalled();
+    expect(hostActions()).toEqual([]);
     await fireEvent.keyDown(input, { key: "Enter" });
     expect(lastSubmission().text).toBe("First line\n");
   });
@@ -236,10 +290,10 @@ describe("explicit Composer host inputs", () => {
     editor.dispatch({ selection: { anchor: editor.state.doc.length } });
     await fireEvent.keyDown(input, { key: "Enter" });
     expect(editor.state.doc.toString()).toBe("First line\n");
-    expect(bridge.post).not.toHaveBeenCalled();
+    expect(hostActions()).toEqual([]);
     await fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
     expect(editor.state.doc.toString()).toBe("First line\n\n");
-    expect(bridge.post).not.toHaveBeenCalled();
+    expect(hostActions()).toEqual([]);
     await fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
     expect(lastSubmission().text).toBe("First line\n\n");
   });
@@ -290,7 +344,7 @@ describe("explicit Composer host inputs", () => {
       now.mockRestore();
     }
     expect(editor.state.doc.toString()).toBe("/compact ");
-    expect(bridge.post).not.toHaveBeenCalled();
+    expect(hostActions()).toEqual([]);
   });
 
   it("applies a supplied local command result before its action without guessing the command name", async () => {
@@ -306,7 +360,7 @@ describe("explicit Composer host inputs", () => {
     await fireEvent.click(view.getByRole("button", { name: "Send to Pi" }));
     expect(observed).toEqual(["replacement"]);
     expect(getDraft("session").images).toEqual([image]);
-    expect(bridge.post).not.toHaveBeenCalled();
+    expect(hostActions()).toEqual([]);
   });
 
   it("clears sidebar resume before opening it and keeps panel rejection local", async () => {
@@ -325,7 +379,7 @@ describe("explicit Composer host inputs", () => {
     const panel = composer(true, createVsCodeComposerCommands({ allowResume: () => false }));
     await fireEvent.click(panel.getByRole("button", { name: "Send to Pi" }));
     expect(getDraft("session").text).toBe("/resume");
-    expect(bridge.post).not.toHaveBeenCalled();
+    expect(hostActions()).toEqual([]);
   });
 
   it.each([true, false])("keeps VS Code command ownership and ordering with resume allowed: %s", (allowResume) => {
@@ -359,7 +413,7 @@ describe("explicit Composer host inputs", () => {
     const handled = commands.handle({ sessionId: "session", text: "/resume", hasImages: false });
     expect(handled?.draft).toEqual("keep");
     handled?.execute();
-    expect(bridge.post).not.toHaveBeenCalled();
+    expect(hostActions()).toEqual([]);
   });
 
   it.each([false, true])("replaces editor text before dispatch and retains images in panel: %s; image resume stays a prompt", async (panel) => {
@@ -371,7 +425,7 @@ describe("explicit Composer host inputs", () => {
     const view = composer(panel);
     await fireEvent.click(view.getByRole("button", { name: "Send to Pi" }));
     expect(draftAtOpen).toMatchObject({ text: "replacement", images: [image] });
-    expect(bridge.post.mock.calls.map(([message]) => message.type)).toEqual(
+    expect(hostActions().map(message => message.type)).toEqual(
       panel ? ["updateComposerDraft", "openComposerEditor"] : ["openComposerEditor"],
     );
     expect(bridge.post).toHaveBeenLastCalledWith({ type: "openComposerEditor", sessionId: "session", text: "replacement" });

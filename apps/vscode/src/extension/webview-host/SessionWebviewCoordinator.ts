@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 
 import type { ComposerDraftView } from "@frostime/pi-client/shared/model/composerDraftModel";
 import type { ClientHost, HostQuickPickItem } from "@frostime/pi-client/host";
-import { ComposerDraftCache } from "@frostime/pi-client/host/bridge/ComposerDraftCache";
+import { createComposerDraftCache, type ComposerDraftCache } from "@frostime/pi-client/host/bridge/ComposerDraftCache";
 import { WebviewActionDispatcher, type WebviewActionDispatcherDependencies } from "@frostime/pi-client/host/bridge/WebviewActionDispatcher";
 import { WebviewConnection } from "@frostime/pi-client/host/bridge/WebviewConnection";
 import type { WebviewEndpoint } from "@frostime/pi-client/host/bridge/webviewTypes";
@@ -29,7 +29,7 @@ export class SessionWebviewCoordinator implements vscode.Disposable {
   readonly #externalEditor: ComposerExternalEditor;
   readonly #dispatcher: WebviewActionDispatcher;
   readonly #panels: SessionPanelManager;
-  readonly #disposables: vscode.Disposable[] = [];
+  readonly #disposables: { dispose(): void | Promise<void> }[] = [];
   #sidebar: WebviewConnection | null = null;
   #knownSessionIds: Set<string>;
   #externalizedSessionIds = new Set<string>();
@@ -40,7 +40,7 @@ export class SessionWebviewCoordinator implements vscode.Disposable {
     this.#registry = registry;
     this.#logger = logger;
     this.#knownSessionIds = new Set(registry.snapshot().sessions.map((session) => session.id));
-    this.#drafts = new ComposerDraftCache(host);
+    this.#drafts = createComposerDraftCache(host, registry, logger);
     this.#externalEditor = new ComposerExternalEditor(
       ({ sessionId, text }) => this.#applyExternalEditorText(sessionId, text),
     );
@@ -66,6 +66,7 @@ export class SessionWebviewCoordinator implements vscode.Disposable {
       registry.onDidSetComposerText(({ sessionId, text }) => this.#routeComposerText(sessionId, text)),
       this.#drafts.onDidChange(({ sessionId, draft }) => this.#draftChanged(sessionId, draft)),
       this.#drafts.onDidOwnershipChange((sessionId) => this.#forEachConnection((connection) => connection.refreshDraftOwnership(sessionId))),
+      this.#drafts.onDidRestoreText((restored) => this.#forEachConnection(connection => connection.textDraftRestored(restored))),
       this.#panels.onDidChange(() => this.#panelsChanged()),
       this.#panels.onDidCloseTab((sessionId) => void this.#closeSessionWithTab(sessionId)),
       vscode.workspace.onDidChangeConfiguration((event) => {
@@ -187,10 +188,14 @@ export class SessionWebviewCoordinator implements vscode.Disposable {
     this.#sidebar?.insertPromptText(text);
   }
 
-  dispose(): void {
+  async dispose(): Promise<void> {
     this.#sidebar?.dispose();
     this.#sidebar = null;
-    for (const disposable of this.#disposables) disposable.dispose();
+    await Promise.all(this.#disposables.splice(0).map(disposable => Promise.resolve(disposable.dispose())));
+  }
+
+  async flushDrafts(): Promise<void> {
+    await this.#drafts.textDrafts?.flush();
   }
 
   #createConnection(endpoint: WebviewEndpoint): WebviewConnection {
@@ -219,7 +224,6 @@ export class SessionWebviewCoordinator implements vscode.Disposable {
     const currentIds = new Set(this.#registry.snapshot().sessions.map((session) => session.id));
     for (const sessionId of this.#knownSessionIds) {
       if (!currentIds.has(sessionId)) {
-        this.#drafts.release(sessionId);
         this.#pendingSidebarComposerText.delete(sessionId);
       }
     }

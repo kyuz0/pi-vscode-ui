@@ -858,6 +858,30 @@ process.on("SIGTERM", () => process.exit(0));
     });
   });
 
+  it("keeps the first unsent chat reachable after switching and restarting when its draft is retained", async () => {
+    testEnvironment.cwd = resolve("test/fixtures");
+    testEnvironment.piExecutable = fakePiFixture();
+    const { host, logger } = createTestHost();
+    const saved = new Map<string, unknown>();
+    host.storage.get = <T>(key: string) => saved.get(key) as T | undefined;
+    host.storage.update = (key, value) => {
+      saved.set(key, structuredClone(value));
+      return Promise.resolve();
+    };
+    const registry = new SessionRegistry(host, { logger });
+    registries.push(registry);
+    const first = (await registry.createSession())!;
+    await registry.retainComposerDraft(first);
+    await registry.createSession();
+    await registry.flushPersistence();
+    expect(registry.hasSession(first)).toBe(true);
+    const restored = new SessionRegistry(host, { logger });
+    registries.push(restored);
+    expect(restored.hasSession(first)).toBe(true);
+    expect(restored.sessionView(first)?.conversationItems).toEqual([]);
+    expect(saved.get("frostpi.sessions.v1")).toMatchObject({ sessions: [expect.objectContaining({ id: first, hasComposerDraft: true })] });
+  });
+
   it("replaces an unused new session but retains one after Pi accepts a prompt", async () => {
     testEnvironment.cwd = resolve("test/fixtures");
     testEnvironment.piExecutable = fakePiFixture();

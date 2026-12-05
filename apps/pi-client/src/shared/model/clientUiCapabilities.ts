@@ -21,6 +21,8 @@ export interface ClientUiCapabilities {
   nativeLinkContextMenu: boolean;
   /** Host provides the diagnostics export action. */
   exportDiagnostics: boolean;
+  /** Host stores per-chat text checkpoints outside the presentation document. */
+  persistentComposerText: boolean;
 }
 
 /** VS Code provides every declared UI capability; shared defaults preserve plugin behavior. */
@@ -30,4 +32,5 @@ export const VSCODE_CLIENT_UI_CAPABILITIES: ClientUiCapabilities = {
   openReferencedLocation: true,
   nativeLinkContextMenu: true, // The manifest contributes Copy Link Address / Copy Path under `webview/context`.
   exportDiagnostics: true,
+  persistentComposerText: true,
 };

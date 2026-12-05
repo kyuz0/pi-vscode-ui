@@ -15,6 +15,20 @@ export interface ComposerDraftView extends ComposerDraftContent {
   revision: number;
 }
 
+/** Durable text only; live image bytes remain with the Composer handoff cache. */
+export interface ComposerTextCheckpoint {
+  revision: number;
+  text: string;
+  lastText?: string;
+  seedId?: string;
+}
+
+export interface ComposerTextRestoration {
+  sessionId: string;
+  checkpoint: ComposerTextCheckpoint;
+  clearedRevision: number;
+}
+
 /** Recover before the latest draft without discarding whitespace or attachments. */
 export function prependComposerDraftContent(current: ComposerDraftContent, recovered: ComposerDraftContent): ComposerDraftContent {
   return {

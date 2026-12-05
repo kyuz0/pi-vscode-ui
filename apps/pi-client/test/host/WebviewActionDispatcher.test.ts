@@ -33,6 +33,7 @@ describe("Session Tab Host authorization", () => {
       applyMutation: vi.fn(),
       beginSubmission: vi.fn(),
       resolveSubmission: vi.fn(),
+      resolveTextSubmission: vi.fn(),
       hasPendingSubmission: vi.fn(() => false),
       hasPendingRecovery: vi.fn(() => false),
     };
@@ -393,6 +394,7 @@ describe("unsupported host editor actions", () => {
         applyMutation: vi.fn(),
         beginSubmission: vi.fn(),
         resolveSubmission: vi.fn(),
+      resolveTextSubmission: vi.fn(),
         hasPendingSubmission: vi.fn(() => false),
         hasPendingRecovery: vi.fn(() => false),
       } as never,
@@ -432,6 +434,7 @@ describe("unsupported host editor actions", () => {
         applyMutation: vi.fn(),
         beginSubmission: vi.fn(),
         resolveSubmission: vi.fn(),
+      resolveTextSubmission: vi.fn(),
         hasPendingSubmission: vi.fn(() => false),
       } as never,
       openPanel: vi.fn(),

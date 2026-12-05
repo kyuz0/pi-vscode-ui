@@ -1,6 +1,21 @@
 import type { ClientHost, HostEventEmitter } from "../clientHost.js";
 
-import { prependComposerDraftContent, type ComposerDraftContent, type ComposerDraftView } from "../../shared/model/composerDraftModel.js";
+import { prependComposerDraftContent, type ComposerDraftContent, type ComposerDraftView, type ComposerTextRestoration } from "../../shared/model/composerDraftModel.js";
+import { ComposerTextDrafts } from "./ComposerTextDrafts.js";
+import type { SessionRegistry } from "../SessionRegistry.js";
+import type { RuntimeLogger } from "../../core/diagnostics/RuntimeLogger.js";
+
+export function createComposerDraftCache(host: ClientHost, registry: SessionRegistry, logger: RuntimeLogger): ComposerDraftCache {
+  return new ComposerDraftCache(host, new ComposerTextDrafts(host.storage, {
+    canPersist: (id) => registry.hasSession(id) && registry.sessionView(id)?.isEphemeral === false,
+    retainSession: (id) => registry.retainComposerDraft(id),
+    reportError: (error) => {
+      logger.error("Could not save prompt draft", error);
+      const cause = error instanceof Error ? error.message : String(error);
+      host.window.showError(`Could not save your prompt draft: ${cause}. Copy the text before closing this editor.`);
+    },
+  }), registry);
+}
 
 interface FailedSubmission {
   requestId: string;
@@ -14,15 +29,35 @@ export class ComposerDraftCache {
   readonly #pendingRecoveries = new Map<string, Set<symbol>>();
   readonly #changeEmitter: HostEventEmitter<{ sessionId: string; draft: ComposerDraftView }>;
   readonly #ownershipChangeEmitter: HostEventEmitter<string>;
+  readonly #textRestoreEmitter: HostEventEmitter<ComposerTextRestoration>;
+  readonly #sessionSubscription: { dispose(): void } | undefined;
 
   readonly onDidChange: HostEventEmitter<{ sessionId: string; draft: ComposerDraftView }>["event"];
   readonly onDidOwnershipChange: HostEventEmitter<string>["event"];
+  readonly onDidRestoreText: HostEventEmitter<ComposerTextRestoration>["event"];
 
-  constructor(host: ClientHost) {
+  constructor(host: ClientHost, readonly textDrafts?: ComposerTextDrafts, registry?: SessionRegistry) {
     this.#changeEmitter = host.createEventEmitter<{ sessionId: string; draft: ComposerDraftView }>();
     this.#ownershipChangeEmitter = host.createEventEmitter<string>();
     this.onDidChange = this.#changeEmitter.event;
     this.onDidOwnershipChange = this.#ownershipChangeEmitter.event;
+    this.#textRestoreEmitter = host.createEventEmitter();
+    this.onDidRestoreText = this.#textRestoreEmitter.event;
+    if (registry) {
+      let known = new Set(registry.snapshot().sessions.map(session => session.id));
+      this.#sessionSubscription = registry.onDidChange(() => {
+        const current = new Set(registry.snapshot().sessions.map(session => session.id));
+        for (const id of known) if (!current.has(id)) this.release(id);
+        known = current;
+      });
+    }
+  }
+
+  resolveTextSubmission(sessionId: string, requestId: string, succeeded: boolean, options: { notify: boolean }): void {
+    const restored = this.textDrafts?.resolveSubmission(sessionId, requestId, succeeded);
+    if (restored && options.notify) {
+      this.#textRestoreEmitter.fire({ sessionId, checkpoint: restored, clearedRevision: restored.revision - 1 });
+    }
   }
 
   get(sessionId: string): ComposerDraftView {
@@ -95,7 +130,7 @@ export class ComposerDraftCache {
       revision: mutation.revision,
       text: mutation.text,
       images: images as ComposerDraftContent["images"],
-    }, false);
+    }, false, { checkpointText: false });
     return true;
   }
 
@@ -143,22 +178,27 @@ export class ComposerDraftCache {
   }
 
   release(sessionId: string): void {
+    this.textDrafts?.release(sessionId);
     this.#drafts.delete(sessionId);
     this.#failedSubmissions.delete(sessionId);
     this.#pendingRecoveries.delete(sessionId);
   }
 
-  dispose(): void {
+  async dispose(): Promise<void> {
+    this.#sessionSubscription?.dispose();
     this.#drafts.clear();
     this.#failedSubmissions.clear();
     this.#pendingRecoveries.clear();
     this.#changeEmitter.dispose();
     this.#ownershipChangeEmitter.dispose();
+    this.#textRestoreEmitter.dispose();
+    await this.textDrafts?.flush();
   }
 
-  #set(sessionId: string, draft: ComposerDraftView, notify = true): void {
+  #set(sessionId: string, draft: ComposerDraftView, notify = true, options: { checkpointText?: boolean } = {}): void {
     const copy = cloneDraft(draft);
     this.#drafts.set(sessionId, copy);
+    if (options.checkpointText !== false) this.textDrafts?.checkpoint(sessionId, { revision: copy.revision, text: copy.text });
     if (notify) this.#changeEmitter.fire({ sessionId, draft: cloneDraft(copy) });
   }
 }

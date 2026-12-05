@@ -1,5 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { EditorView } from "@codemirror/view";
 
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -43,6 +44,50 @@ afterEach(async () => {
 });
 
 describe("Restore all across shared UI, Host, Runtime and actual child transport", () => {
+  it("delivers a failed Sidebar send to its replacement view and persists the first subsequent edit", async () => {
+    const fixture = await queuedRecoveryHost("pi");
+    fixtures.push(fixture);
+    let rejectSend!: (error: Error) => void;
+    const rejected = new Promise<void>((_resolve, reject) => { rejectSend = reject; });
+    const sending = vi.spyOn(fixture.registry, "sendPrompt").mockReturnValueOnce(rejected);
+    const mount = () => {
+      const surface = fixture.presentation();
+      disconnect = connectHostBridge(surface.transport);
+      unsubscribe = onHostMessage(applyHostMessage);
+      const view = render(ClientApp, { props: { localComposerCommands: localCommands, providerUsageSource: noUsage } });
+      postToHost({ type: "ready" });
+      return { view, close: () => {
+        view.unmount(); unsubscribe?.(); disconnect?.(); surface.close();
+        unsubscribe = undefined; disconnect = undefined;
+      } };
+    };
+    try {
+      const original = mount();
+      await original.view.findByRole("textbox", { name: "Message Pi" });
+      setDraft(fixture.sessionId, "webview", { text: "recover after reopening", images: [] });
+      await fireEvent.click(original.view.getByRole("button", { name: "Send to Pi" }));
+      await waitFor(() => expect(sending).toHaveBeenCalledTimes(1));
+      const cleared = fixture.drafts.textDrafts!.get(fixture.sessionId)!;
+      expect(cleared.text).toBe("");
+      expect(cleared.lastText).toBe("recover after reopening");
+      original.close();
+      composerDrafts.set({});
+      const replacement = mount();
+      await replacement.view.findByRole("textbox", { name: "Message Pi" });
+      await waitFor(() => expect(getDraft(fixture.sessionId)).toMatchObject({ revision: cleared.revision, text: "" }));
+      rejectSend(new Error("controlled send failure"));
+      await waitFor(() => expect(replacement.view.getByRole("textbox", { name: "Message Pi" }).textContent).toContain("recover after reopening"));
+      const editor = EditorView.findFromDOM(replacement.view.getByRole("textbox", { name: "Message Pi" }))!;
+      editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: "first edit after recovery" } });
+      await waitFor(() => expect(fixture.drafts.textDrafts?.get(fixture.sessionId)?.text).toBe("first edit after recovery"));
+      replacement.close();
+      composerDrafts.set({});
+      const reopened = mount();
+      await waitFor(() => expect(reopened.view.getByRole("textbox", { name: "Message Pi" }).textContent).toContain("first edit after recovery"));
+      expect(fixture.errors).toEqual([]);
+    } finally { sending.mockRestore(); }
+  });
+
   it.each(["pi", "oh-my-pi"] as const)("%s click recovers both queues into the latest draft without stopping or sending", async (runtime) => {
     const fixture = await queuedRecoveryHost(runtime, (dir) => ["--recovery-clear-release", join(dir, "clear")]);
     fixtures.push(fixture);
@@ -50,7 +95,6 @@ describe("Restore all across shared UI, Host, Runtime and actual child transport
     await registry.sendPrompt(sessionId, "active", []);
     await registry.sendPrompt(sessionId, "steer from child", [], "steer");
     await registry.sendPrompt(sessionId, "queue from child", runtime === "oh-my-pi" ? [png] : [], "followUp");
-    setDraft(sessionId, "webview", { text: "existing draft", images: [] });
     const surface = fixture.presentation();
     const sent: WebviewToHostMessage[] = [];
     disconnect = connectHostBridge({
@@ -58,6 +102,7 @@ describe("Restore all across shared UI, Host, Runtime and actual child transport
       postMessage: (message) => { sent.push(message); surface.transport.postMessage(message); },
     });
     unsubscribe = onHostMessage(applyHostMessage);
+    setDraft(sessionId, "webview", { text: "existing draft", images: [] });
     const view = render(ClientApp, { props: { localComposerCommands: localCommands, providerUsageSource: noUsage } });
     postToHost({ type: "ready" });
     const restore = await view.findByRole("button", { name: "Restore all" });
