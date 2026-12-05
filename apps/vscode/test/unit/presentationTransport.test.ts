@@ -29,7 +29,7 @@ it("completes the renderer ready/snapshot handshake without a VS Code API on eit
   const typography = { message: { fontSize: 15 }, composer: { fontSize: 14 } };
   const logger = { info: vi.fn(), error: vi.fn() };
   const host = new WebviewConnection(
-    registry as never, endpoint, {} as never, {} as never, logger, () => false, () => false,
+    registry as never, endpoint, { voiceInputConfiguration: () => undefined } as never, {} as never, logger, () => false, () => false,
     { fileSearch: new WorkspaceFileSearch(), readChatTypography: () => typography },
   );
   const disconnect = connectHostBridge({

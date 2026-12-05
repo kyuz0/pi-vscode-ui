@@ -33,6 +33,14 @@ FrostPi uses **your Pi, your configuration, your extensions, your models, and yo
 
 **FrostPi handles the GUI. Pi stays in charge.**
 
+## Voice input
+
+In the VS Code extension, set `frostpi.voiceInput.endpoint` to your transcription API base URL (for example `http://127.0.0.1:8081/v1`) and `frostpi.voiceInput.model` to its speech-to-text model ID. `frostpi.voiceInput.language` is optional. The endpoint must support `POST /audio/transcriptions` with a JSON `text` response. It can also be an inference gateway that supplies authentication.
+
+Click the microphone beside the prompt, allow microphone access, speak, then click the checkmark (**Stop recording and transcribe**). The waveform and elapsed time show that recording is active. Recording finishes automatically after 10 minutes; change `frostpi.voiceInput.maxRecordingSeconds` to choose another limit. The text is added to the draft for editing; it is never sent automatically. If you change the draft or switch chats while transcription runs, use **Insert transcript into this chat** to insert it explicitly. **Cancel voice input** stops recording or cancels transcription. If the service fails, **Retry transcription** reuses the recording held in this open view; **Discard recording** releases it. The information button reopens the server diagnostic.
+
+The microphone belongs to your browser; API requests originate on the extension host. Use HTTPS or a localhost browser address. An embedding page must delegate microphone access to the editor. Audio is transient and is not saved with drafts or conversations. These settings are user-level settings, so a repository cannot choose where recordings are sent.
+
 ## Highlights
 
 **The Pi experience, not just the chat.**
@@ -304,3 +312,28 @@ However, FrostPi treats any tool details that include a `diff` as an Edit-like t
 > Implement an extension in Pi's home directory that overrides Pi's built-in Write tool and returns a `diff: string` field in its details, similar to the Edit tool. It is acceptable to construct the value by concatenating `-oldcontent` and `+newcontent`; only the changed line counts need to be accurate, not the hunk positions.
 
 FrostPi will not implement this extension for you. We try to avoid conflicting with user extensions and will not silently change Pi's execution behavior.
+
+### Speech services
+
+Run **FrostPi: Configure Voice Input** from the VS Code command palette to choose
+local speech server discovery, OpenRouter, Hugging Face or a manual API endpoint.
+Local discovery lists models with an explicit speech capability; servers that
+only advertise IDs can still be configured manually. Speech choices do not
+change Pi's chat models. Hosted discovery lists transcription models rather
+than the normal chat catalogue.
+
+For direct hosted requests, set `frostpi.voiceInput.provider` to `openrouter` or
+`huggingface` and select a model. FrostPi reads the selected provider's Pi-owned
+credential (`auth.json`, provider-level `models.json`, or its standard
+`OPENROUTER_API_KEY` / `HF_TOKEN` environment variable) on the extension host.
+Configure credentials through Pi; FrostPi neither stores keys nor executes
+credential commands. Malformed or incompatible explicit credentials produce an
+error without falling back to another account. Hosted URLs are fixed to the
+provider's official transcription endpoint. The `endpoint` setting is used only
+with provider `custom` (the default), which never attaches a saved Pi key.
+
+An inference gateway can supply authentication in custom mode. This works
+without Factory; Factory uses that mode to keep managed keys in its companion.
+Audio is sent to the selected speech service when transcription begins. Service
+upload and duration limits still apply; failures preserve the diagnostic and
+allow an explicit retry with the retained recording.

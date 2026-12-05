@@ -12,6 +12,8 @@
   import { composerFocusTick, showToast } from "../../state/sessionViewStore.svelte";
   import { createId } from "../../utils/createId";
   import type { LocalComposerCommands } from "./frostPiCommands";
+  import VoiceInputButton from "../voice/VoiceInputButton.svelte";
+  import { voiceDrafts } from "../voice/voiceInputClient";
   import ModelPicker from "../models/ModelPicker.svelte";
   import ThinkingLevelPicker from "../models/ThinkingLevelPicker.svelte";
 
@@ -56,8 +58,9 @@
   const recoveryBusy = $derived(
     $queuedPromptRecoveryRequests[session.id] !== undefined || session.queuedPromptRecovery.state === "recovering",
   );
-  const canSend = $derived((draft.text.trim().length > 0 || draft.images.length > 0) && !unavailable && !pendingRequestId && !recoveryBusy);
-  const canRecoverDraft = $derived(!draft.text.length && !draft.images.length && Boolean(draft.lastText?.length) && !pendingRequestId && !recoveryBusy);
+  const voiceDraft = $derived($voiceDrafts[session.id]);
+  const canSend = $derived(!voiceDraft && (draft.text.trim().length > 0 || draft.images.length > 0) && !unavailable && !pendingRequestId && !recoveryBusy);
+  const canRecoverDraft = $derived(!voiceDraft && !draft.text.length && !draft.images.length && Boolean(draft.lastText?.length) && !pendingRequestId && !recoveryBusy);
   const supportsImages = $derived(modelSupportsImages(session.model));
 
   export function focusAtEnd(): void {
@@ -240,16 +243,19 @@
       onpasteimages={handlePastedImages}
     />
     <div class="composer-toolbar">
-      <div class="composer-toolbar-left">
-        <ModelPicker
-          sessionId={session.id}
-          model={session.model}
-          models={session.availableModels}
-          scopedModelIds={session.scopedModelIds}
-          disabled={unavailable}
-        />
-        <ThinkingLevelPicker sessionId={session.id} model={session.model} level={session.thinkingLevel} disabled={unavailable} />
-      </div>
+      {#if !voiceDraft}
+        <div class="composer-toolbar-left">
+          <ModelPicker
+            sessionId={session.id}
+            model={session.model}
+            models={session.availableModels}
+            scopedModelIds={session.scopedModelIds}
+            disabled={unavailable}
+          />
+          <ThinkingLevelPicker sessionId={session.id} model={session.model} level={session.thinkingLevel} disabled={unavailable} />
+        </div>
+      {/if}
+      <VoiceInputButton sessionId={session.id} authority={draftAuthority} disabled={unavailable || recoveryBusy || Boolean(pendingRequestId)} />
       <div class="composer-toolbar-right">
         {#if canRecoverDraft}
           <button class="icon-button" type="button" aria-label="Recover last draft" title="Recover last draft (↑)" onclick={recoverDraft}>

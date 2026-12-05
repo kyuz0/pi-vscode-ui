@@ -1,3 +1,4 @@
+import type { VoiceInputConfiguration } from "./voiceInputModel.js";
 import type { SessionSummaryView, SessionViewModel } from "./sessionViewModel.js";
 
 export type WebviewSurface =
@@ -15,5 +16,6 @@ export interface WebviewPresentationView {
   composerDraftAuthority: "webview" | "host";
   sidebarSessionExternalized: boolean;
   piAvailable: boolean;
+  voiceInput?: VoiceInputConfiguration;
   piError?: string;
 }

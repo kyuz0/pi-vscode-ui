@@ -24,3 +24,7 @@ The containing shell supplies local-command completion/handling and whether reje
 - PNG/JPEG/WebP attachments remain explicit and obey prompt validation limits.
 - Fork preserves the original session draft and delivers selected text/images to the new temporary session through a Host-validated, one-shot, non-persisted seed.
 - In-place tree navigation uses the same seed contract under the same session id; replacing a non-empty draft requires Host confirmation, and non-editable targets preserve it.
+
+## Voice input
+
+Voice input is an optional host capability with user-owned configuration. Capture remains in the presentation document; transcription runs through the finite host bridge. Recording has live microphone-volume feedback and elapsed time against its user-configured limit. The capture owner stops and completes the recording at that limit; cancellation removes its timer. Metering failures must not interrupt capture. Audio is transient transport data, never a draft attachment, checkpoint, conversation entry or diagnostic. The originating view, Session, draft authority and revision control automatic insertion. A changed draft or presentation requires explicit insertion in the original Session. Failed transcription keeps the recording in that view for explicit retry or discard; success releases audio, and closing the view releases it. Transcription never submits a prompt. Cancellation, superseding and document disposal release microphone tracks, including permission grants and recorder events that arrive later, and suppress late uploads or results.

@@ -5,7 +5,7 @@ import { root } from "./lib.mjs";
 
 const budgets = new Map([
   ["apps/vscode/dist/extension/extension.cjs", 1_200_000],
-  ["apps/vscode/dist/webview/webview.js", 888_000], // Session tabs, workers, queues, reference chips, transcript menus and on-demand tool images
+  ["apps/vscode/dist/webview/webview.js", 900_000], // Existing conversation UI plus dependency-free voice capture and waveform
   ["apps/vscode/dist/webview/webview.css", 174_000], // Transcript menus; Svelte scope hash lengths vary with the build path
 ]);
 let failed = false;

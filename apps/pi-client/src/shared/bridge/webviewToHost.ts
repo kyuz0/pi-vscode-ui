@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { VOICE_MIME_TYPES } from "../model/voiceInputModel.js";
 
 import {
   MAX_QUESTION_COUNT,
@@ -74,6 +75,9 @@ const payloadSchema = z.discriminatedUnion("type", [
     seedId: z.string().min(1).max(128).optional(),
   }),
   ...usageActionSchemas,
+  z.object({ type: z.literal("requestVoiceInput"), audio: z.object({ data: z.string().min(1).regex(/^[A-Za-z0-9+/]+={0,2}$/), mimeType: z.enum(VOICE_MIME_TYPES) }), sessionId: z.string().min(1), requestId: z.string().min(1), revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER) }),
+  z.object({ type: z.literal("acknowledgeVoiceInput"), requestId: z.string().min(1) }),
+  z.object({ type: z.literal("cancelVoiceInput"), requestId: z.string().min(1) }),
   z.object({ type: z.literal("openFolder") }),
   z.object({ type: z.literal("createSession"), ephemeral: z.boolean().optional() }),
   z.object({ type: z.literal("createSessionWithArguments") }),

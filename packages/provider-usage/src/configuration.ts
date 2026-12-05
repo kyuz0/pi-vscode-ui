@@ -4,7 +4,7 @@
  * callers only). See `resolveCredentials.ts` for the resolution rules.
  */
 import { loadConfigurationSnapshot } from "./configSnapshot.js";
-import { PROVIDER_USAGE_DEFINITIONS } from "./providerDefinitions.js";
+import { providerDefinition, PROVIDER_USAGE_DEFINITIONS } from "./providerDefinitions.js";
 import { resolveProviderCredential } from "./resolveCredentials.js";
 import { type ProviderResolutionInput, type ResolvedProviderCredential } from "./types.js";
 
@@ -31,4 +31,17 @@ export async function resolveProviderCredentials(
   return PROVIDER_USAGE_DEFINITIONS.map((definition) =>
     resolveProviderCredential(definition, snapshot, capturedAt, input.includeAmbientEnvName === true),
   );
+}
+
+/** Host-only speech authentication; does not register a quota provider or change Pi files. */
+export async function resolveSpeechCredential(
+  provider: "openrouter" | "huggingface", input: ProviderResolutionInput,
+): Promise<ResolvedProviderCredential> {
+  const definition = provider === "openrouter" ? providerDefinition(provider)! : {
+    id: "huggingface", displayName: "Hugging Face", envVarNames: ["HF_TOKEN"],
+    storedOAuth: "unsupported" as const, supportsStoredApiKey: true,
+    clientOrigins: ["https://router.huggingface.co"], requiresBearer: true,
+    sharedAmbientVarProtected: false, apiKeyUsageRejectReason: undefined,
+  };
+  return resolveProviderCredential(definition, await loadConfigurationSnapshot(input), Date.now(), false);
 }

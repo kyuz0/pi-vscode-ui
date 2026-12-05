@@ -1,4 +1,5 @@
 import { get } from "svelte/store";
+import { deliverVoiceInput } from "../features/voice/voiceInputClient";
 
 import { BRIDGE_VERSION } from "$shared/bridge/bridgeVersion";
 import type { CollectionDelta, HostToWebviewMessage } from "$shared/bridge/hostToWebview";
@@ -21,6 +22,9 @@ export function applyHostMessage(message: HostToWebviewMessage): void {
     return;
   }
   switch (message.type) {
+    case "voiceInputResult":
+      deliverVoiceInput(message);
+      break;
     case "setChatTypography":
       applyChatTypography(message.typography);
       break;

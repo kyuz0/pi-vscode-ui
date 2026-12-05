@@ -7,6 +7,50 @@ import { WebviewConnection } from "../../src/host/bridge/WebviewConnection.js";
 import type { WebviewEndpoint } from "../../src/host/bridge/webviewTypes.js";
 
 describe("per-presentation Webview synchronization", () => {
+  it("retries a voice result for its owning document until acknowledged, then releases it", async () => {
+    const endpoint = fakeEndpoint("panel");
+    const connection = new WebviewConnection(singleSessionRegistry(() => sessionView("panel", [])) as never,
+      endpoint.endpoint, { dispatch: vi.fn(), voiceInputConfiguration: () => ({ maxRecordingSeconds: 30 }) } as never,
+      { get: () => ({ revision: 0, text: "", images: [] }), hasPendingRecovery: () => false } as never,
+      { error: vi.fn(), info: vi.fn() }, () => true, () => true, hostInputs());
+    endpoint.receive({ type: "ready", bridgeVersion: BRIDGE_VERSION });
+    await waitFor(() => endpoint.messages.length >= 2); endpoint.messages.length = 0;
+    const signal = connection.beginVoiceInputRequest("recording");
+    endpoint.setDeliveryResult(false);
+    expect(connection.finishVoiceInputRequest("recording", signal)).toBe(true);
+    connection.post({ type: "voiceInputResult", requestId: "recording", sessionId: "panel", revision: 1, text: "Synthetic transcript" });
+    const transcripts = () => endpoint.messages.filter(message => (message as { type: string }).type === "voiceInputResult");
+    await waitFor(() => transcripts().length === 1);
+    endpoint.setDeliveryResult(true); connection.refresh();
+    await waitFor(() => transcripts().length === 2);
+    connection.acknowledgeVoiceInputResult("old");
+    expect(signal.aborted).toBe(false);
+    connection.acknowledgeVoiceInputResult("recording"); expect(signal.aborted).toBe(true);
+    endpoint.messages.length = 0; connection.refresh();
+    await waitFor(() => endpoint.messages.length > 0); expect(transcripts()).toEqual([]);
+    connection.dispose();
+  });
+
+  it("invalidates a hidden voice result when the document reloads or a new request supersedes it", async () => {
+    const endpoint = fakeEndpoint("panel");
+    const connection = new WebviewConnection(singleSessionRegistry(() => sessionView("panel", [])) as never,
+      endpoint.endpoint, { dispatch: vi.fn(), voiceInputConfiguration: () => ({ maxRecordingSeconds: 30 }) } as never,
+      { get: () => ({ revision: 0, text: "", images: [] }), hasPendingRecovery: () => false } as never,
+      { error: vi.fn(), info: vi.fn() }, () => true, () => true, hostInputs());
+    endpoint.receive({ type: "ready", bridgeVersion: BRIDGE_VERSION }); await waitFor(() => endpoint.messages.length >= 2);
+    endpoint.setVisible(false); endpoint.messages.length = 0;
+    const old = connection.beginVoiceInputRequest("old");
+    connection.post({ type: "voiceInputResult", requestId: "old", sessionId: "panel", revision: 1, text: "stale" });
+    const next = connection.beginVoiceInputRequest("next"); expect(old.aborted).toBe(true);
+    connection.acknowledgeVoiceInputResult("old"); expect(next.aborted).toBe(false);
+    connection.post({ type: "voiceInputResult", requestId: "next", sessionId: "panel", revision: 1, text: "also stale" });
+    endpoint.receive({ type: "ready", bridgeVersion: BRIDGE_VERSION }); endpoint.setVisible(true);
+    await waitFor(() => endpoint.messages.some(message => (message as { type: string }).type === "snapshot"));
+    expect(next.aborted).toBe(true);
+    expect(endpoint.messages.some(message => (message as { type: string }).type === "voiceInputResult")).toBe(false);
+    connection.dispose();
+  });
+
   it("aborts usage on replacement/disposal and matches cancellation to the correct request", () => {
     const endpoint = fakeEndpoint("sidebar", "sidebar");
     const connection = new WebviewConnection({} as never, endpoint.endpoint, {} as never, {} as never, {} as never, () => false, () => false, hostInputs());
@@ -43,7 +87,7 @@ describe("per-presentation Webview synchronization", () => {
     const logger = { error: vi.fn(), info: vi.fn() };
     const endpointA = fakeEndpoint("a");
     const endpointB = fakeEndpoint("b");
-    const dispatcher = { dispatch: vi.fn() };
+    const dispatcher = { dispatch: vi.fn(), voiceInputConfiguration: () => undefined };
     const connectionA = new WebviewConnection(registry as never, endpointA.endpoint, dispatcher as never, drafts as never, logger, () => true, () => true, hostInputs());
     const connectionB = new WebviewConnection(registry as never, endpointB.endpoint, dispatcher as never, drafts as never, logger, () => true, () => true, hostInputs());
 
@@ -113,7 +157,7 @@ describe("per-presentation Webview synchronization", () => {
     const connection = new WebviewConnection(
       registry as never,
       endpoint.endpoint,
-      { dispatch: vi.fn() } as never,
+      { dispatch: vi.fn(), voiceInputConfiguration: () => undefined } as never,
       drafts as never,
       { error: vi.fn(), info: vi.fn() },
       () => false,
@@ -162,7 +206,7 @@ describe("per-presentation Webview synchronization", () => {
     const connection = new WebviewConnection(
       singleSessionRegistry(() => view) as never,
       endpoint.endpoint,
-      { dispatch: vi.fn() } as never,
+      { dispatch: vi.fn(), voiceInputConfiguration: () => undefined } as never,
       { get: () => ({ revision: 0, text: "", images: [] }), hasPendingRecovery: () => false } as never,
       { error: vi.fn(), info: vi.fn() },
       () => true,
@@ -207,7 +251,7 @@ describe("per-presentation Webview synchronization", () => {
     let draft = { revision: 1, text: "before recovery", images: [] };
     const view = { ...sessionView("panel", []), queuedPromptRecovery: { state: "ready" } };
     const connection = new WebviewConnection(
-      singleSessionRegistry(() => view) as never, endpoint.endpoint, { dispatch: vi.fn() } as never,
+      singleSessionRegistry(() => view) as never, endpoint.endpoint, { dispatch: vi.fn(), voiceInputConfiguration: () => undefined } as never,
       { get: () => draft, hasPendingRecovery: () => recovering } as never,
       { error: vi.fn(), info: vi.fn() }, () => true, () => true, hostInputs(),
     );
@@ -235,7 +279,7 @@ describe("per-presentation Webview synchronization", () => {
     const connection = new WebviewConnection(
       singleSessionRegistry(() => sessionView("panel", [])) as never,
       endpoint.endpoint,
-      { dispatch: vi.fn() } as never,
+      { dispatch: vi.fn(), voiceInputConfiguration: () => undefined } as never,
       { get: () => ({ revision: 0, text: "", images: [] }), hasPendingRecovery: () => false } as never,
       { error: vi.fn(), info: vi.fn() },
       () => true,
@@ -286,7 +330,7 @@ describe("per-presentation Webview synchronization", () => {
     const connection = new WebviewConnection(
       registry as never,
       endpoint.endpoint,
-      { dispatch: vi.fn() } as never,
+      { dispatch: vi.fn(), voiceInputConfiguration: () => undefined } as never,
       { get: () => ({ revision: 0, text: "", images: [] }), hasPendingRecovery: () => false } as never,
       { error: vi.fn(), info: vi.fn() },
       () => true,

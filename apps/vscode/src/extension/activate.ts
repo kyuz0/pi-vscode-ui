@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { createVoiceInput } from "./voice/createVoiceInput.js";
 
 import { registerCommands } from "./commands/registerCommands.js";
 import { createClientHost } from "./clientHost.js";
@@ -19,6 +20,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const proxyCredentials = new ProxySecretStore(context.secrets);
   const host = createClientHost(context, { logger, proxyCredentials });
   logger.setLevel(readConfiguration(host).diagnosticsLevel);
+  const voiceInput = createVoiceInput();
+  host.voiceInput = voiceInput;
   const registry = new SessionRegistry(host, {
     logger,
     newSessionModelInheritance: "enabled",
@@ -42,6 +45,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       webviewOptions: { retainContextWhenHidden: true },
     }),
     vscode.workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration("frostpi.voiceInput")) registry.refreshConfigurationState();
       if (event.affectsConfiguration("frostpi.diagnostics.level")) {
         logger.setLevel(readConfiguration(host).diagnosticsLevel);
       }

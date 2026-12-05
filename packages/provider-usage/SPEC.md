@@ -162,3 +162,13 @@ paths, environment, headers or credential objects.
   they never read real user configuration or inherit process credentials, and
   assertions on credentials compare internally (boolean assertions), never by
   printing expected/actual values.
+
+## Speech authentication
+
+`resolveSpeechCredential` is a trusted Node-only lookup for one selected
+OpenRouter or Hugging Face connection. It reuses the read-only Pi configuration
+snapshot and credential rules. Hugging Face is credential-only metadata; it is
+not added to usage listings or quota queries. No SDK, session, credential store,
+refresh or credential-command execution is introduced. Consumers pin the request
+to the selected provider's official HTTPS transcription endpoint and redact
+credential echoes before returning diagnostics. Custom gateways skip resolution.

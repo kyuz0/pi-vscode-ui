@@ -19,5 +19,10 @@ export const frostPiSettingDefaults = {
   "network.proxy.noProxy": "localhost,127.0.0.1,::1",
   "composer.fileMentions.respectSearchExclude": true,
   "composer.fileMentions.respectIgnoreFiles": true,
-  "composer.fileMentions.followSymlinks": false
+  "composer.fileMentions.followSymlinks": false,
+  "voiceInput.endpoint": "",
+  "voiceInput.model": "",
+  "voiceInput.language": "",
+  "voiceInput.maxRecordingSeconds": 600,
+  "voiceInput.provider": "custom"
 } as const;

@@ -152,5 +152,47 @@ export const frostPiSettingDefinitions = {
     "default": false,
     "scope": "resource",
     "description": "Follow symbolic links during @ path completion. Off by default: a link to a large directory outside the workspace, or a link loop, can make the search slow or fill it with duplicates."
+  },
+  "frostpi.voiceInput.endpoint": {
+    "type": "string",
+    "default": "",
+    "scope": "machine",
+    "description": "Voice input: API base URL for the custom service, such as http://127.0.0.1:8081/v1. Requests originate on the extension host. Direct hosted services use their fixed official URL instead."
+  },
+  "frostpi.voiceInput.model": {
+    "type": "string",
+    "default": "",
+    "scope": "machine",
+    "description": "Voice input: model ID provided by your speech-to-text service."
+  },
+  "frostpi.voiceInput.language": {
+    "type": "string",
+    "default": "",
+    "scope": "machine",
+    "description": "Voice input: optional language code, such as en. Leave empty for automatic language detection."
+  },
+  "frostpi.voiceInput.maxRecordingSeconds": {
+    "type": "number",
+    "default": 600,
+    "minimum": 1,
+    "scope": "machine",
+    "description": "Voice input: maximum recording duration in seconds. At the limit, capture finishes and the recording is transcribed. Default: 10 minutes.",
+    "multipleOf": 1
+  },
+  "frostpi.voiceInput.provider": {
+    "type": "string",
+    "enum": [
+      "custom",
+      "openrouter",
+      "huggingface"
+    ],
+    "enumDescriptions": [
+      "Local server, manual endpoint or credential gateway. No Pi key is attached.",
+      "OpenRouter transcription, using its Pi credential.",
+      "Hugging Face transcription, using its Pi credential."
+    ],
+    "default": "custom",
+    "scope": "machine",
+    "description": "Voice input: speech service. Hosted services use Pi-owned credentials on the extension host."
   }
 } as const;

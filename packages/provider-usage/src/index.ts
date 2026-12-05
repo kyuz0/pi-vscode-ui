@@ -13,6 +13,7 @@ export type { UsageReport, UsageBucket, UsageMetric, UsageSemantics } from "./pr
 export type { ProviderUsageDescriptor, ProviderUsageLink } from "./types.js";
 export {
   resolveProviderCredentials,
+  resolveSpeechCredential,
   type ResolutionInput,
 } from "./configuration.js";
 export type {

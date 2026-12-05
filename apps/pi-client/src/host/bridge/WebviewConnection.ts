@@ -36,6 +36,8 @@ export class WebviewConnection {
   readonly #readChatTypography: () => ChatTypographyView;
   readonly fileSearch: WorkspaceFileSearch;
 
+  #voiceResult: Extract<HostToWebviewPayload, { type: "voiceInputResult" }> | undefined;
+  #voiceRequest: { id: string; controller: AbortController } | undefined;
   #usageRequest: { id: string; controller: AbortController } | undefined;
   #ready = false;
   #dirty = true;
@@ -94,6 +96,7 @@ export class WebviewConnection {
       if (this.#dirty || this.sessionId !== this.#cachedSessionId) await this.#sendSnapshot();
       else await this.#sendDelta();
       await this.#sendPendingComposerText();
+      await this.#sendPendingVoiceInput();
       await this.#sendPendingFocus();
     });
   }
@@ -152,9 +155,45 @@ export class WebviewConnection {
   }
 
   post(message: HostToWebviewPayload): void {
+    if (message.type === "voiceInputResult") {
+      if (this.#voiceRequest?.id !== message.requestId) return;
+      this.#voiceResult = message;
+      this.#enqueue(() => this.#sendPendingVoiceInput());
+      return;
+    }
     this.#enqueue(async () => {
       if (!await this.#post(message)) this.#dirty = true;
     });
+  }
+
+  async #sendPendingVoiceInput(): Promise<void> {
+    const result = this.#voiceResult;
+    if (!result || !this.#ready || this.#disposed || !this.#endpoint.isVisible() || this.#voiceRequest?.id !== result.requestId) return;
+    if (!await this.#post(result)) this.#dirty = true;
+  }
+
+  acknowledgeVoiceInputResult(id: string): void {
+    if (this.#voiceResult?.requestId === id) this.cancelVoiceInputRequest(id);
+  }
+
+  beginVoiceInputRequest(id: string): AbortSignal {
+    this.cancelVoiceInputRequest();
+    const controller = new AbortController();
+    if (this.#disposed) controller.abort();
+    this.#voiceRequest = { id, controller };
+    return controller.signal;
+  }
+
+  cancelVoiceInputRequest(id?: string): void {
+    if (id !== undefined && this.#voiceRequest?.id !== id) return;
+    this.#voiceRequest?.controller.abort();
+    this.#voiceRequest = undefined;
+    this.#voiceResult = undefined;
+  }
+
+  finishVoiceInputRequest(id: string, signal: AbortSignal): boolean {
+    if (signal.aborted || this.#voiceRequest?.id !== id || this.#voiceRequest.controller.signal !== signal) return false;
+    return true;
   }
 
   beginProviderUsageRequest(id: string): AbortSignal {
@@ -180,6 +219,7 @@ export class WebviewConnection {
   dispose(): void {
     if (this.#disposed) return;
     this.#disposed = true;
+    this.cancelVoiceInputRequest();
     this.#usageRequest?.controller.abort();
     this.#usageRequest = undefined;
     for (const disposable of this.#disposables) disposable.dispose();
@@ -193,6 +233,7 @@ export class WebviewConnection {
       return;
     }
     if (parsed.data.type === "ready") {
+      this.cancelVoiceInputRequest();
       this.#ready = true;
       this.#dirty = true;
       this.#enqueue(async () => {
@@ -212,6 +253,10 @@ export class WebviewConnection {
         surface: this.surface,
         sessionId: this.sessionId,
         fileSearch: this.fileSearch,
+        acknowledgeVoiceInputResult: (id) => this.acknowledgeVoiceInputResult(id),
+        beginVoiceInputRequest: (id) => this.beginVoiceInputRequest(id),
+        cancelVoiceInputRequest: (id) => this.cancelVoiceInputRequest(id),
+        finishVoiceInputRequest: (id, signal) => this.finishVoiceInputRequest(id, signal),
         beginProviderUsageRequest: (id) => this.beginProviderUsageRequest(id),
         cancelProviderUsageRequest: (id) => this.cancelProviderUsageRequest(id),
         finishProviderUsageRequest: (id, signal) => this.finishProviderUsageRequest(id, signal),
@@ -301,6 +346,7 @@ export class WebviewConnection {
     const displayedSession = session && this.#drafts.hasPendingRecovery(session.id)
       ? { ...session, queuedPromptRecovery: { state: "recovering" as const } }
       : session;
+    const voiceInput = this.#dispatcher.voiceInputConfiguration();
     const piError = displayedSession?.status === "failed" ? displayedSession.error : undefined;
     return {
       surface: this.surface,
@@ -313,6 +359,7 @@ export class WebviewConnection {
       sidebarSessionExternalized: this.surface.kind === "sidebar"
         && Boolean(displayedSession && this.#isExternalized(displayedSession.id)),
       piAvailable: !piError,
+      ...(voiceInput ? { voiceInput } : {}),
       ...(piError ? { piError } : {}),
     };
   }
