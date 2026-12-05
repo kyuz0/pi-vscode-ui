@@ -355,3 +355,7 @@ TL;DR：Pi 内置 write 工具只返回更改后的结果，不返回 diff，Fro
 > 请在 Pi 家目录中实现一个 extension，效果是覆盖 Pi 内置 `write` 工具，让 details 中返回类似 `edit` 工具的 `diff: string` 内容。允许简单地把 `-oldcontent` 和 `+newcontent` 拼接起来，只需要确保反映实际的变更行数即可，无需做精准的 hunk position 匹配。
 
 FrostPi 不会帮你实现这个 extension，我们尽量避免和用户自己的扩展冲突，更不会偷偷在内部变更 Pi 的执行行为。
+
+### 提示词草稿
+
+在 VS Code 中，未发送的提示词文本会随输入按会话自动保存在本地。输入框为空时，按 **↑** 或点击 **Recover last draft** 可以恢复上次清空或发送的文本，不会自动发送。临时会话仅保存在内存中；图片附件不会在重启编辑器后恢复。

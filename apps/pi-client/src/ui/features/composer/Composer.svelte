@@ -4,7 +4,7 @@
   import type { SessionViewModel } from "$shared/model/sessionViewModel";
 
   import { postToHost } from "../../bridge/hostBridge";
-  import { composerDrafts, getDraft, type DraftImage, type SessionDraft } from "../../features/composer/composerDraftStore.svelte";
+  import { composerDrafts, getDraft, replaceDraftLocally, type DraftImage, type SessionDraft } from "../../features/composer/composerDraftStore.svelte";
   import { clearDraft, clearDraftForSubmission, setDraft, setDraftText, updateDraft } from "./composerDraftSync";
   import { promptSubmissionResult } from "../../features/composer/promptSubmissionStore.svelte";
   import { queuedPromptRecoveryRequests } from "./queuedPromptRecoveryStore.svelte";
@@ -57,6 +57,7 @@
     $queuedPromptRecoveryRequests[session.id] !== undefined || session.queuedPromptRecovery.state === "recovering",
   );
   const canSend = $derived((draft.text.trim().length > 0 || draft.images.length > 0) && !unavailable && !pendingRequestId && !recoveryBusy);
+  const canRecoverDraft = $derived(!draft.text.length && !draft.images.length && Boolean(draft.lastText?.length) && !pendingRequestId && !recoveryBusy);
   const supportsImages = $derived(modelSupportsImages(session.model));
 
   export function focusAtEnd(): void {
@@ -99,19 +100,27 @@
     const result = $promptSubmissionResult;
     if (!result || result.requestId !== pendingRequestId) return;
     const submitted = pendingSubmittedDraft;
+    const submittedSessionId = pendingRequestSessionId;
     const clearedRevision = pendingClearedRevision;
     pendingRequestId = null;
     pendingRequestSessionId = null;
     pendingSubmittedDraft = null;
     pendingClearedRevision = null;
-    if (result.ok || !restoreFailedSubmissionLocally || !submitted || clearedRevision === null) return;
-    const current = getDraft(session.id);
+    if (result.ok || !restoreFailedSubmissionLocally || !submitted || !submittedSessionId || clearedRevision === null) return;
+    const current = getDraft(submittedSessionId);
     if (current.revision !== clearedRevision || current.text || current.images.length) return;
-    setDraft(session.id, "webview", submitted);
+    replaceDraftLocally(submittedSessionId, { ...current, text: submitted.text, images: submitted.images, revision: current.revision + 1 });
   });
 
   function setText(text: string): void {
     if (!recoveryBusy) setDraftText(session.id, draftAuthority, text);
+  }
+
+  function recoverDraft(): boolean {
+    if (!canRecoverDraft || !draft.lastText) return false;
+    setDraftText(session.id, draftAuthority, draft.lastText);
+    focusAtEnd();
+    return true;
   }
 
   function removeImage(id: string): void {
@@ -224,6 +233,7 @@
       {commands}
       placeholder={session.isNavigatingTree ? "Switching conversation branch…" : session.isStreaming || session.queuedSteers.length > 0 || session.queuedFollowUps.length > 0 ? "Steer or queue a message…" : "Ask Pi about this workspace…"}
       onchange={setText}
+      onrecoverdraft={recoverDraft}
       sendOnEnter={session.composerSendOnEnter}
       currentStreamingBehavior={streamingBehavior}
       onsubmit={submit}
@@ -241,6 +251,11 @@
         <ThinkingLevelPicker sessionId={session.id} model={session.model} level={session.thinkingLevel} disabled={unavailable} />
       </div>
       <div class="composer-toolbar-right">
+        {#if canRecoverDraft}
+          <button class="icon-button" type="button" aria-label="Recover last draft" title="Recover last draft (↑)" onclick={recoverDraft}>
+            <span class="codicon codicon-history"></span>
+          </button>
+        {/if}
         <span class="send-hint">{session.composerSendOnEnter ? "↵" : "Ctrl ↵"}</span>
         {#if session.isForking}
           <button class="send-button stop-button" type="button" aria-label="Cancel Fork" title="Cancel Fork and restore the original session" onclick={() => postToHost({ type: "cancelFork", sessionId: session.id })}>

@@ -99,6 +99,7 @@ export class SessionRegistry {
   readonly #lastPendingUiCounts = new Map<string, number>();
   readonly #temporarySessionIds = new Set<string>();
   readonly #retainedProvisionalSessionIds = new Set<string>();
+  readonly #draftSessionIds = new Set<string>();
   readonly #startJobs = new Map<string, Promise<void>>();
   readonly #historyJobs = new Map<string, Promise<void>>();
   readonly #treeInteractionSessions = new Set<string>();
@@ -196,6 +197,15 @@ export class SessionRegistry {
   retainProvisionalSession(sessionId: string): void {
     this.#requireRuntime(sessionId);
     if (this.#temporarySessionIds.has(sessionId)) this.#retainedProvisionalSessionIds.add(sessionId);
+  }
+
+  /** A first, unsent prompt needs a restorable chat identity without creating Pi history. */
+  retainComposerDraft(sessionId: string): PromiseLike<void> {
+    const runtime = this.#requireRuntime(sessionId);
+    if (runtime.isEphemeral) return Promise.resolve();
+    if (this.#draftSessionIds.has(sessionId)) return this.#persistenceQueue.catch(() => this.#persist());
+    this.#draftSessionIds.add(sessionId);
+    return this.#persist();
   }
 
   snapshot(): WorkspaceViewModel {
@@ -972,6 +982,7 @@ export class SessionRegistry {
   }
 
   #restoreRecord(record: PersistedSessionRecord): void {
+    if (record.hasComposerDraft) this.#draftSessionIds.add(record.id);
     this.#records.set(record.id, record);
     this.#runtimes.set(record.id, this.#createRuntime(record));
   }
@@ -1327,9 +1338,12 @@ export class SessionRegistry {
 
   #persist(): PromiseLike<void> {
     this.#assertOpen();
-    const sessions = [...this.#records.values()].filter((record) => !record.ephemeral && !this.#temporarySessionIds.has(record.id));
+    const sessions = [...this.#records.values()]
+      .filter((record) => !record.ephemeral && (!this.#temporarySessionIds.has(record.id) || this.#draftSessionIds.has(record.id)))
+      .map((record) => ({ ...record, ...(this.#draftSessionIds.has(record.id) ? { hasComposerDraft: true } : {}) }));
     const activeRecord = this.#activeSessionId ? this.#records.get(this.#activeSessionId) : undefined;
-    const activeSessionId = this.#activeSessionId && !activeRecord?.ephemeral && !this.#temporarySessionIds.has(this.#activeSessionId)
+    const activeSessionId = this.#activeSessionId && !activeRecord?.ephemeral
+      && (!this.#temporarySessionIds.has(this.#activeSessionId) || this.#draftSessionIds.has(this.#activeSessionId))
       ? this.#activeSessionId
       : null;
     const job = this.#persistenceQueue.catch(() => undefined).then(() => this.#persistence.save(activeSessionId, sessions));
@@ -1345,6 +1359,7 @@ export class SessionRegistry {
       !sessionId
       || !this.#temporarySessionIds.has(sessionId)
       || this.#retainedProvisionalSessionIds.has(sessionId)
+      || this.#draftSessionIds.has(sessionId)
     ) return;
     const runtime = this.#runtimes.get(sessionId);
     if (runtime) await runtime.dispose();
@@ -1353,6 +1368,7 @@ export class SessionRegistry {
   }
 
   #removeSession(sessionId: string): void {
+    this.#draftSessionIds.delete(sessionId);
     this.#runtimes.delete(sessionId);
     this.#records.delete(sessionId);
     this.#temporarySessionIds.delete(sessionId);

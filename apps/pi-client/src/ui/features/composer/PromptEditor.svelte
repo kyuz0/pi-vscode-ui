@@ -29,6 +29,7 @@
     onsubmit,
     onpasteimages,
     readOnly = false,
+    onrecoverdraft,
   }: {
     sessionId: string;
     value: string;
@@ -40,6 +41,7 @@
     onsubmit: (streamingBehavior: StreamingBehavior) => void;
     onpasteimages: (files: File[]) => void | Promise<void>;
     readOnly?: boolean;
+    onrecoverdraft?: () => boolean;
   } = $props();
 
   let host: HTMLDivElement;
@@ -126,6 +128,8 @@
           ...completionKeymap,
           { key: "Tab", run: acceptCompletion },
           { key: "Tab", run: indentPromptWithTab, shift: outdentPromptWithShiftTab },
+          { key: "ArrowUp", stopPropagation: true, run: (editor) =>
+            !readOnly && editor.state.doc.length === 0 && !editor.compositionStarted && Boolean(onrecoverdraft?.()) },
           { key: "Alt-Enter", run: () => { onsubmit("followUp"); return true; } },
           {
             key: "Enter",

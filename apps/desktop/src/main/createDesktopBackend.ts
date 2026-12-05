@@ -315,7 +315,7 @@ export async function createDesktopBackend(options: DesktopBackendOptions) {
     unsubscribeUpdatesAction();
     await zoomWrites;
     for (const subscription of subscriptions) subscription.dispose();
-    connection.dispose(); drafts.dispose(); incoming.dispose(); visibility.dispose();
+    connection.dispose(); await drafts.dispose(); incoming.dispose(); visibility.dispose();
     await registry.dispose();
     // Registry queues its Memento updates before the file store sees them.
     let metadataNotCaptured = false;

@@ -2,6 +2,7 @@ import { BRIDGE_VERSION } from "../../shared/bridge/bridgeVersion.js";
 import type { HostToWebviewPayload, PresentationDeltaView } from "../../shared/bridge/hostToWebview.js";
 import { webviewToHostSchema } from "../../shared/bridge/webviewToHost.js";
 import type { ChatTypographyView } from "../../shared/model/chatTypography.js";
+import type { ComposerTextRestoration } from "../../shared/model/composerDraftModel.js";
 import type { ConversationItemView } from "../../shared/model/conversationModel.js";
 import type { SessionViewModel } from "../../shared/model/sessionViewModel.js";
 import { fitRecoveryImagesToDraft, type QueuedPromptRecoveryOutcome } from "../../shared/model/queuedPromptRecoveryModel.js";
@@ -112,6 +113,11 @@ export class WebviewConnection {
       return;
     }
     this.post({ type: "draftReplacement", sessionId, draft: this.#drafts.get(sessionId) });
+  }
+
+  textDraftRestored(restored: ComposerTextRestoration): void {
+    if (!this.#ready || restored.sessionId !== this.sessionId) return;
+    this.post({ type: "textDraftRestored", ...restored });
   }
 
   insertPromptText(text: string): void {
@@ -228,6 +234,7 @@ export class WebviewConnection {
     const delivered = await this.#post({
       type: "snapshot",
       presentation,
+      textCheckpoint: displayedSessionId ? this.#drafts.textDrafts?.get(displayedSessionId) ?? null : null,
       draft: displayedSessionId
         ? this.surface.kind === "panel"
           ? this.#drafts.get(displayedSessionId)

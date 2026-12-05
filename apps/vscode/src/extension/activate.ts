@@ -12,6 +12,7 @@ import { PiViewProvider } from "./webview-host/PiViewProvider.js";
 import { SessionWebviewCoordinator } from "./webview-host/SessionWebviewCoordinator.js";
 
 let registryForDeactivate: SessionRegistry | undefined;
+let coordinatorForDeactivate: SessionWebviewCoordinator | undefined;
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   const logger = new DiagnosticLogger("info");
@@ -29,6 +30,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const gitBaseProvider = new GitBaseContentProvider();
   const statusBar = new SessionStatusBar(registry);
   registryForDeactivate = registry;
+  coordinatorForDeactivate = coordinator;
 
   context.subscriptions.push(
     logger,
@@ -67,6 +69,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 }
 
 export async function deactivate(): Promise<void> {
+  await coordinatorForDeactivate?.dispose();
   await registryForDeactivate?.dispose();
+  await registryForDeactivate?.flushPersistence();
+  await coordinatorForDeactivate?.flushDrafts();
   registryForDeactivate = undefined;
+  coordinatorForDeactivate = undefined;
 }

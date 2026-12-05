@@ -229,6 +229,13 @@ export class WebviewActionDispatcher {
       case "revealSessionPanel":
         await this.#revealPanel(message.sessionId);
         return;
+      case "checkpointComposerText":
+        if (!this.#drafts.textDrafts) throw new Error("This host does not support saved prompt drafts.");
+        this.#drafts.textDrafts.checkpoint(message.sessionId, {
+          revision: message.revision, text: message.text,
+          ...(message.seedId ? { seedId: message.seedId } : {}),
+        });
+        return;
       case "updateComposerDraft":
         if (connection.surface.kind !== "panel" && !this.#drafts.hasPendingSubmission(message.sessionId)
           && !this.#drafts.hasPendingRecovery(message.sessionId)) {
@@ -269,6 +276,9 @@ export class WebviewActionDispatcher {
         const hostOwnsDraft = connection.surface.kind === "panel"
           || this.#drafts.hasPendingSubmission(message.sessionId) || this.#drafts.hasPendingRecovery(message.sessionId);
         try {
+          this.#drafts.textDrafts?.beginSubmission(message.sessionId, message.requestId, {
+            revision: message.draftRevision, text: message.text,
+          });
           const submitted = hostOwnsDraft
             ? this.#drafts.beginSubmission(message.sessionId, message.requestId, {
                 revision: message.draftRevision,
@@ -282,8 +292,10 @@ export class WebviewActionDispatcher {
           }
           await this.#registry.sendPrompt(message.sessionId, submitted.text, submitted.images, message.streamingBehavior);
           if (hostOwnsDraft) this.#drafts.resolveSubmission(message.sessionId, message.requestId, true);
+          this.#drafts.resolveTextSubmission(message.sessionId, message.requestId, true, { notify: false });
           connection.post({ type: "promptResult", requestId: message.requestId, ok: true });
         } catch (error) {
+          this.#drafts.resolveTextSubmission(message.sessionId, message.requestId, false, { notify: !hostOwnsDraft });
           const errorText = error instanceof Error ? error.message : String(error);
           if (hostOwnsDraft) {
             this.#drafts.resolveSubmission(message.sessionId, message.requestId, false);

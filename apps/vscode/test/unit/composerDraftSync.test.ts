@@ -1,5 +1,7 @@
 import { get } from "svelte/store";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clientCapabilities } from "$ui/state/clientCapabilities.svelte";
+import { VSCODE_CLIENT_UI_CAPABILITIES } from "$shared/model/clientUiCapabilities";
 
 import type { WebviewToHostPayload } from "@frostime/pi-client/shared/bridge/webviewToHost";
 
@@ -7,29 +9,43 @@ const bridge = vi.hoisted(() => ({ postToHost: vi.fn<(message: WebviewToHostPayl
 vi.mock("$ui/bridge/hostBridge.js", () => bridge);
 
 const { composerDrafts } = await import("$ui/features/composer/composerDraftStore.svelte.js");
-const { applyHostDraft, prefixDraftText, updateDraft } = await import("$ui/features/composer/composerDraftSync.js");
+const { applyHostDraft, applyTextCheckpoint, applyTextRestoration, prefixDraftText, updateDraft } = await import("$ui/features/composer/composerDraftSync.js");
+
+function mutations() {
+  return bridge.postToHost.mock.calls.map(([message]) => message).filter(message => message.type === "updateComposerDraft");
+}
 
 describe("Webview Composer draft synchronization", () => {
   beforeEach(() => {
     composerDrafts.set({});
+    clientCapabilities.set(VSCODE_CLIENT_UI_CAPABILITIES);
     bridge.postToHost.mockClear();
   });
 
-  it("keeps ordinary Sidebar mutations local", () => {
+  afterEach(() => { clientCapabilities.set(VSCODE_CLIENT_UI_CAPABILITIES); });
+
+  it("keeps text local when a host does not support persisted prompt drafts", () => {
+    clientCapabilities.set({ ...VSCODE_CLIENT_UI_CAPABILITIES, persistentComposerText: false });
+    updateDraft("session", "webview", draft => ({ ...draft, text: "desktop-local draft" }));
+    expect(get(composerDrafts).session?.text).toBe("desktop-local draft");
+    expect(bridge.postToHost).not.toHaveBeenCalled();
+  });
+
+  it("checkpoints ordinary Sidebar text without handing live attachments to the Host", () => {
     updateDraft("session", "webview", (draft) => ({ ...draft, text: "local" }));
 
     expect(get(composerDrafts).session?.text).toBe("local");
-    expect(bridge.postToHost).not.toHaveBeenCalled();
+    expect(bridge.postToHost).toHaveBeenCalledExactlyOnceWith({ type: "checkpointComposerText", sessionId: "session", revision: 1, text: "local" });
+    expect(mutations()).toEqual([]);
   });
 
   it("posts externalized mutations immediately with a monotonically increasing revision", () => {
     updateDraft("session", "host", (draft) => ({ ...draft, text: "a" }));
     updateDraft("session", "host", (draft) => ({ ...draft, text: "ab" }));
 
-    const revisions = bridge.postToHost.mock.calls.map(([message]) =>
-      message.type === "updateComposerDraft" ? message.draft.revision : -1);
+    const revisions = mutations().map(message => message.draft.revision);
     expect(revisions).toEqual([1, 2]);
-    expect(bridge.postToHost.mock.calls[1]?.[0]).toMatchObject({
+    expect(mutations()[1]).toMatchObject({
       type: "updateComposerDraft",
       sessionId: "session",
       draft: { text: "ab" },
@@ -43,8 +59,7 @@ describe("Webview Composer draft synchronization", () => {
     }));
     updateDraft("session", "host", (draft) => ({ ...draft, text: "describe it" }));
 
-    const first = bridge.postToHost.mock.calls[0]?.[0];
-    const second = bridge.postToHost.mock.calls[1]?.[0];
+    const [first, second] = mutations();
     expect(first?.type === "updateComposerDraft" && first.draft.addedImages).toHaveLength(1);
     expect(second?.type === "updateComposerDraft" && second.draft.addedImages).toEqual([]);
     expect(second?.type === "updateComposerDraft" && second.draft.imageIds).toEqual(["image"]);
@@ -90,5 +105,35 @@ describe("Webview Composer draft synchronization", () => {
 
     applyHostDraft("session", { revision: 6, text: "stale", images: [] });
     expect(get(composerDrafts).session?.text).toBe("host draft");
+  });
+
+  it("hydrates a fresh chat from saved text without replacing equal-revision attachments or newer typing", () => {
+    applyTextCheckpoint("session", { revision: 8, text: "saved", lastText: "previous", seedId: "seed" });
+    expect(get(composerDrafts).session).toMatchObject({ text: "saved", lastText: "previous", seedId: "seed" });
+    updateDraft("session", "webview", (draft) => ({ ...draft, images: [{
+      id: "image", name: "shot.png", mimeType: "image/png", data: "AA==", dataUrl: "data:image/png;base64,AA==", size: 1,
+    }] }));
+    applyTextCheckpoint("session", { revision: 9, text: "stale equal value" });
+    expect(get(composerDrafts).session?.text).toBe("saved");
+    expect(get(composerDrafts).session?.images).toHaveLength(1);
+    updateDraft("session", "webview", (draft) => ({ ...draft, text: "new typing" }));
+    applyTextCheckpoint("session", { revision: 8, text: "old snapshot" });
+    expect(get(composerDrafts).session?.text).toBe("new typing");
+  });
+
+  it("delivers a failed send after a replacement view has already mounted, then saves its next edit", () => {
+    applyTextCheckpoint("session", { revision: 2, text: "", lastText: "submitted" });
+    applyTextRestoration("session", { revision: 3, text: "submitted", lastText: "submitted" }, 2, "webview");
+    expect(get(composerDrafts).session?.text).toBe("submitted");
+    updateDraft("session", "webview", draft => ({ ...draft, text: "next edit" }));
+    expect(bridge.postToHost).toHaveBeenLastCalledWith(expect.objectContaining({ revision: 4, text: "next edit" }));
+  });
+
+  it("preserves and re-checkpoints typing that races an unseen failure restoration at the same revision", () => {
+    applyTextCheckpoint("session", { revision: 2, text: "", lastText: "submitted" });
+    updateDraft("session", "webview", draft => ({ ...draft, text: "new typing" }));
+    applyTextRestoration("session", { revision: 3, text: "submitted" }, 2, "webview");
+    expect(get(composerDrafts).session).toMatchObject({ revision: 4, text: "new typing" });
+    expect(bridge.postToHost).toHaveBeenLastCalledWith(expect.objectContaining({ revision: 4, text: "new typing" }));
   });
 });

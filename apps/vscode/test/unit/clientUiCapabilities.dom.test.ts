@@ -27,6 +27,7 @@ const noCapabilities = {
   openReferencedLocation: false,
   nativeLinkContextMenu: false,
   exportDiagnostics: false,
+  persistentComposerText: false,
 };
 
 const postMessage = vi.fn();

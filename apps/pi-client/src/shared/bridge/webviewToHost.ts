@@ -65,6 +65,14 @@ const payloadSchema = z.discriminatedUnion("type", [
     imageId: z.string().min(1).max(128),
   }),
   z.object({ type: z.literal("ready") }),
+  z.object({
+    type: z.literal("checkpointComposerText"),
+    sessionId: z.string().min(1).max(128),
+    revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+    // The same text limit as sendPrompt; checkpointing must accept every supported prompt.
+    text: z.string().max(2_000_000),
+    seedId: z.string().min(1).max(128).optional(),
+  }),
   ...usageActionSchemas,
   z.object({ type: z.literal("openFolder") }),
   z.object({ type: z.literal("createSession"), ephemeral: z.boolean().optional() }),
