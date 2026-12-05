@@ -53,6 +53,7 @@ export type ToolImageLoadResult =
   | { ok: false; error: string };
 
 export type HostToWebviewPayload =
+  | { type: "voiceInputResult"; requestId: string; sessionId: string; revision: number; text?: string; error?: string; cancelled?: boolean }
   | { type: "toolImageResult"; requestId: string; sessionId: string; result: ToolImageLoadResult }
   | RestoreQueuedPromptsResult
   | { type: "usageProvidersResult"; requestId: string; providers: readonly ProviderUsageDescriptor[] }

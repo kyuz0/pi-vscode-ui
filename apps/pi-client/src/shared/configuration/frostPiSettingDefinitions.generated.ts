@@ -152,5 +152,31 @@ export const frostPiSettingDefinitions = {
     "default": false,
     "scope": "resource",
     "description": "Follow symbolic links during @ path completion. Off by default: a link to a large directory outside the workspace, or a link loop, can make the search slow or fill it with duplicates."
+  },
+  "frostpi.voiceInput.endpoint": {
+    "type": "string",
+    "default": "",
+    "scope": "machine",
+    "description": "Voice input: transcription API base URL, such as http://127.0.0.1:8081/v1. Requests originate on the extension host. Leave empty to hide voice input."
+  },
+  "frostpi.voiceInput.model": {
+    "type": "string",
+    "default": "",
+    "scope": "machine",
+    "description": "Voice input: model ID provided by your speech-to-text service."
+  },
+  "frostpi.voiceInput.language": {
+    "type": "string",
+    "default": "",
+    "scope": "machine",
+    "description": "Voice input: optional language code, such as en. Leave empty for automatic language detection."
+  },
+  "frostpi.voiceInput.maxRecordingSeconds": {
+    "type": "number",
+    "default": 600,
+    "minimum": 1,
+    "scope": "machine",
+    "description": "Voice input: maximum recording duration in seconds. At the limit, capture finishes and the recording is transcribed. Default: 10 minutes.",
+    "multipleOf": 1
   }
 } as const;

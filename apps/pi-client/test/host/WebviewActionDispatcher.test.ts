@@ -68,6 +68,18 @@ describe("Session Tab Host authorization", () => {
     return { dispatcher, registry, drafts, logger, openPanel, createSessionPanel, openComposerEditor, posted, connection, sidebarConnection };
   }
 
+  it("returns a request-scoped voice failure when the displayed Session changed before upload dispatch", async () => {
+    const { dispatcher, connection, posted } = setup();
+    await dispatcher.dispatch({ type: "requestVoiceInput", sessionId: "previous", requestId: "voice", revision: 4,
+      audio: { data: "ZmFrZQ==", mimeType: "audio/webm" }, bridgeVersion: BRIDGE_VERSION }, {
+      ...connection, beginVoiceInputRequest: () => new AbortController().signal,
+      finishVoiceInputRequest: () => true,
+    });
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).toMatchObject({ type: "voiceInputResult", requestId: "voice", sessionId: "previous" });
+    expect((posted[0] as { error: string }).error).toContain("does not target");
+  });
+
   it("lets a Session Tab rename only the Session it is pinned to", async () => {
     const { dispatcher, registry, connection, sidebarConnection } = setup();
 

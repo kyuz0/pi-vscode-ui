@@ -359,3 +359,9 @@ FrostPi 不会帮你实现这个 extension，我们尽量避免和用户自己�
 ### 提示词草稿
 
 在 VS Code 中，未发送的提示词文本会随输入按会话自动保存在本地。输入框为空时，按 **↑** 或点击 **Recover last draft** 可以恢复上次清空或发送的文本，不会自动发送。临时会话仅保存在内存中；图片附件不会在重启编辑器后恢复。
+
+## 语音输入
+
+VS Code 扩展支持通过兼容的语音转文字服务听写提示词。在用户设置中填写 `frostpi.voiceInput.endpoint`（API 基础地址，例如 `http://127.0.0.1:8081/v1`）和 `frostpi.voiceInput.model`（模型 ID）；`frostpi.voiceInput.language` 可留空以自动检测语言。服务需要支持 `POST /audio/transcriptions` 并返回包含 `text` 字段的 JSON，也可以使用提供认证的推理网关。
+
+点击输入框旁的麦克风，允许浏览器使用麦克风，波形和计时器会显示录音状态。录音默认在 10 分钟后自动结束并转录，可通过 `frostpi.voiceInput.maxRecordingSeconds` 修改时长；讲话后点击勾选按钮（**Stop recording and transcribe**）。转录结果会加入草稿供编辑，不会自动发送。如果转录期间编辑了草稿或切换了会话，请点击 **Insert transcript into this chat** 手动插入。服务出错时，可点击 **Retry transcription** 重试当前视图内存中的录音，或通过 **Discard recording** 丢弃。录音不会保存到草稿或对话中。浏览器地址需要使用 HTTPS 或 localhost；嵌入编辑器的页面必须允许麦克风权限。

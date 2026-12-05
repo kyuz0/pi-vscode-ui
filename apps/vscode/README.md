@@ -33,6 +33,14 @@ FrostPi uses **your Pi, your configuration, your extensions, your models, and yo
 
 **FrostPi handles the GUI. Pi stays in charge.**
 
+## Voice input
+
+In the VS Code extension, set `frostpi.voiceInput.endpoint` to your transcription API base URL (for example `http://127.0.0.1:8081/v1`) and `frostpi.voiceInput.model` to its speech-to-text model ID. `frostpi.voiceInput.language` is optional. The endpoint must support `POST /audio/transcriptions` with a JSON `text` response. It can also be an inference gateway that supplies authentication.
+
+Click the microphone beside the prompt, allow microphone access, speak, then click the checkmark (**Stop recording and transcribe**). The waveform and elapsed time show that recording is active. Recording finishes automatically after 10 minutes; change `frostpi.voiceInput.maxRecordingSeconds` to choose another limit. The text is added to the draft for editing; it is never sent automatically. If you change the draft or switch chats while transcription runs, use **Insert transcript into this chat** to insert it explicitly. **Cancel voice input** stops recording or cancels transcription. If the service fails, **Retry transcription** reuses the recording held in this open view; **Discard recording** releases it. The information button reopens the server diagnostic.
+
+The microphone belongs to your browser; API requests originate on the extension host. Use HTTPS or a localhost browser address. An embedding page must delegate microphone access to the editor. Audio is transient and is not saved with drafts or conversations. These settings are user-level settings, so a repository cannot choose where recordings are sent.
+
 ## Highlights
 
 **The Pi experience, not just the chat.**

@@ -62,7 +62,12 @@ export const desktopOnlySettingDefinitions: Record<string, SettingDefinition> = 
 };
 
 /** FrostPi settings for VS Code features Desktop does not have, such as editor tabs. */
-const vscodeOnlySettingKeys = new Set(["frostpi.session.closeWithEditorTab"]);
+const vscodeOnlySettingKeys = new Set([
+  "frostpi.session.closeWithEditorTab",
+  // Dictation is configured by the VS Code host; Desktop has no voice adapter yet.
+  "frostpi.voiceInput.endpoint", "frostpi.voiceInput.model", "frostpi.voiceInput.language",
+  "frostpi.voiceInput.maxRecordingSeconds",
+]);
 
 export const desktopSettingDefinitions: Record<string, SettingDefinition> = {
   ...Object.fromEntries(Object.entries(frostPiSettingDefinitions).filter(([key]) => !vscodeOnlySettingKeys.has(key))),

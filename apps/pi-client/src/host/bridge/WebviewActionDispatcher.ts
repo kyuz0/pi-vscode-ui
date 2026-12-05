@@ -20,6 +20,10 @@ import type { ConnectionContext } from "./webviewTypes.js";
 
 export interface DispatchConnection extends ConnectionContext {
   readonly fileSearch: WorkspaceFileSearch;
+  acknowledgeVoiceInputResult?(id: string): void;
+  beginVoiceInputRequest?(id: string): AbortSignal;
+  cancelVoiceInputRequest?(id?: string): void;
+  finishVoiceInputRequest?(id: string, signal: AbortSignal): boolean;
   beginProviderUsageRequest(id: string): AbortSignal;
   cancelProviderUsageRequest(id: string): void;
   finishProviderUsageRequest(id: string, signal: AbortSignal): boolean;
@@ -114,6 +118,8 @@ export class WebviewActionDispatcher {
       : undefined;
   }
 
+  voiceInputConfiguration() { return this.#host.voiceInput?.configuration(); }
+
   async dispatch(message: WebviewToHostMessage, connection: DispatchConnection): Promise<void> {
     if (connection.surface.kind === "panel" && SIDEBAR_ONLY_ACTIONS.has(message.type)) {
       throw new Error(message.type === "resumeSession"
@@ -163,10 +169,30 @@ export class WebviewActionDispatcher {
       return;
     }
 
+    if (message.type === "requestVoiceInput") {
+      if (!connection.beginVoiceInputRequest || !connection.finishVoiceInputRequest) throw unsupportedHostAction("Voice input");
+      const signal = connection.beginVoiceInputRequest(message.requestId);
+      try {
+        this.#authorizeSessionTarget(message, connection);
+        if (!this.#host.voiceInput) throw unsupportedHostAction("Voice input");
+        const text = await this.#host.voiceInput.transcribe(message.audio, signal);
+        if (connection.finishVoiceInputRequest(message.requestId, signal)) connection.post({ type: "voiceInputResult", requestId: message.requestId, sessionId: message.sessionId, revision: message.revision, text });
+      } catch (error) {
+        if (connection.finishVoiceInputRequest(message.requestId, signal)) connection.post({ type: "voiceInputResult", requestId: message.requestId, sessionId: message.sessionId, revision: message.revision, error: error instanceof Error ? error.message : String(error), cancelled: signal.aborted || (error instanceof Error && error.name === "AbortError") });
+      }
+      return;
+    }
+
     this.#authorizeSessionTarget(message, connection);
 
     switch (message.type) {
       case "ready":
+        return;
+      case "acknowledgeVoiceInput":
+        connection.acknowledgeVoiceInputResult?.(message.requestId);
+        return;
+      case "cancelVoiceInput":
+        connection.cancelVoiceInputRequest?.(message.requestId);
         return;
       case "cancelProviderUsage":
         connection.cancelProviderUsageRequest(message.requestId);
