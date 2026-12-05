@@ -1,6 +1,6 @@
 {
   "name": "frostpi",
-  "displayName": "Pi VS Code UI — FrostPi",
+  "displayName": "Pi VS Code UI \u2014 FrostPi",
   "description": "A visual VS Code UI for Pi Coding Agent that uses your existing Pi configuration, extensions, models, sessions, and workflows.",
   "version": "0.17.1",
   "publisher": "frostime",
@@ -206,6 +206,11 @@
       {
         "command": "frostpi.copyLinkPath",
         "title": "Copy Path"
+      },
+      {
+        "command": "frostpi.configureVoiceInput",
+        "title": "Configure Voice Input",
+        "category": "FrostPi"
       }
     ],
     "menus": {
@@ -406,7 +411,7 @@
           "type": "string",
           "default": "",
           "scope": "machine-overridable",
-          "description": "Custom proxy endpoint for custom mode. host:port or http(s)://… sets HTTP_PROXY and HTTPS_PROXY; socks5://… sets ALL_PROXY. Store authentication through the FrostPi credentials command."
+          "description": "Custom proxy endpoint for custom mode. host:port or http(s)://\u2026 sets HTTP_PROXY and HTTPS_PROXY; socks5://\u2026 sets ALL_PROXY. Store authentication through the FrostPi credentials command."
         },
         "frostpi.network.proxy.noProxy": {
           "type": "string",
@@ -436,7 +441,7 @@
           "type": "string",
           "default": "",
           "scope": "machine",
-          "description": "Voice input: transcription API base URL, such as http://127.0.0.1:8081/v1. Requests originate on the extension host. Leave empty to hide voice input."
+          "description": "Voice input: API base URL for the custom service, such as http://127.0.0.1:8081/v1. Requests originate on the extension host. Direct hosted services use their fixed official URL instead."
         },
         "frostpi.voiceInput.model": {
           "type": "string",
@@ -457,6 +462,22 @@
           "scope": "machine",
           "description": "Voice input: maximum recording duration in seconds. At the limit, capture finishes and the recording is transcribed. Default: 10 minutes.",
           "multipleOf": 1
+        },
+        "frostpi.voiceInput.provider": {
+          "type": "string",
+          "enum": [
+            "custom",
+            "openrouter",
+            "huggingface"
+          ],
+          "enumDescriptions": [
+            "Local server, manual endpoint or credential gateway. No Pi key is attached.",
+            "OpenRouter transcription, using its Pi credential.",
+            "Hugging Face transcription, using its Pi credential."
+          ],
+          "default": "custom",
+          "scope": "machine",
+          "description": "Voice input: speech service. Hosted services use Pi-owned credentials on the extension host."
         }
       }
     }

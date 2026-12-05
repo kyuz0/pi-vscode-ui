@@ -8,6 +8,7 @@ export interface VoiceInputService {
 }
 
 export interface TranscriptionSettings extends VoiceInputConfiguration {
+  provider?: "custom" | "openrouter" | "huggingface";
   endpoint: string;
   model: string;
   language: string;
@@ -23,3 +24,7 @@ export function transcriptionUrl(endpoint: string): URL {
   url.pathname = `${url.pathname.replace(/\/$/, "")}/audio/transcriptions`;
   return url;
 }
+
+export const SPEECH_ENDPOINTS = {
+  openrouter: "https://openrouter.ai/api/v1", huggingface: "https://router.huggingface.co/v1",
+} as const;

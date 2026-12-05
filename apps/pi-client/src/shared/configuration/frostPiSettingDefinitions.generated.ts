@@ -157,7 +157,7 @@ export const frostPiSettingDefinitions = {
     "type": "string",
     "default": "",
     "scope": "machine",
-    "description": "Voice input: transcription API base URL, such as http://127.0.0.1:8081/v1. Requests originate on the extension host. Leave empty to hide voice input."
+    "description": "Voice input: API base URL for the custom service, such as http://127.0.0.1:8081/v1. Requests originate on the extension host. Direct hosted services use their fixed official URL instead."
   },
   "frostpi.voiceInput.model": {
     "type": "string",
@@ -178,5 +178,21 @@ export const frostPiSettingDefinitions = {
     "scope": "machine",
     "description": "Voice input: maximum recording duration in seconds. At the limit, capture finishes and the recording is transcribed. Default: 10 minutes.",
     "multipleOf": 1
+  },
+  "frostpi.voiceInput.provider": {
+    "type": "string",
+    "enum": [
+      "custom",
+      "openrouter",
+      "huggingface"
+    ],
+    "enumDescriptions": [
+      "Local server, manual endpoint or credential gateway. No Pi key is attached.",
+      "OpenRouter transcription, using its Pi credential.",
+      "Hugging Face transcription, using its Pi credential."
+    ],
+    "default": "custom",
+    "scope": "machine",
+    "description": "Voice input: speech service. Hosted services use Pi-owned credentials on the extension host."
   }
 } as const;

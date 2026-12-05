@@ -65,6 +65,7 @@ export const desktopOnlySettingDefinitions: Record<string, SettingDefinition> = 
 const vscodeOnlySettingKeys = new Set([
   "frostpi.session.closeWithEditorTab",
   // Dictation is configured by the VS Code host; Desktop has no voice adapter yet.
+  "frostpi.voiceInput.provider",
   "frostpi.voiceInput.endpoint", "frostpi.voiceInput.model", "frostpi.voiceInput.language",
   "frostpi.voiceInput.maxRecordingSeconds",
 ]);

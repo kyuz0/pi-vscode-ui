@@ -34,6 +34,8 @@ import {
 } from "./configSnapshot.js";
 import { type ProviderSourceCategory, type ReadyProviderCredential, type ResolvedProviderCredential } from "./types.js";
 
+type CredentialDefinition = Omit<ProviderUsageDefinition, "usageEndpoint" | "links">;
+
 const CHATGPT_DIRECT_TOKEN_SCOPE = "chatgpt.tokens.use.direct";
 const COPILOT_API_VERSION_HEADER = "2025-05-01";
 
@@ -77,7 +79,7 @@ function readyNotes(source: ProviderSourceCategory): readonly string[] {
 }
 
 export function resolveProviderCredential(
-  definition: ProviderUsageDefinition,
+  definition: CredentialDefinition,
   snapshot: ConfigurationSnapshot,
   capturedAt: number,
   includeAmbientEnvName: boolean,
@@ -144,7 +146,7 @@ function toOutcome(providerId: string, candidate: CandidateResolution, capturedA
 }
 
 function resolveCandidate(
-  definition: ProviderUsageDefinition,
+  definition: CredentialDefinition,
   snapshot: ConfigurationSnapshot,
   includeAmbientEnvName: boolean,
 ): CandidateResolution {
@@ -182,7 +184,7 @@ function configurationFileError(snapshot: ConfigurationSnapshot): CandidateResol
 
 /** Applies source-verified, provider-specific rejection rules to a candidate. */
 function applyProviderExceptions(
-  definition: ProviderUsageDefinition,
+  definition: CredentialDefinition,
   candidate: CandidateResolution,
   capturedAt: number,
 ): ResolvedProviderCredential {
@@ -205,7 +207,7 @@ function applyProviderExceptions(
 // ---------------------------------------------------------------------------
 
 function resolveStoredApiKey(
-  definition: ProviderUsageDefinition,
+  definition: CredentialDefinition,
   stored: StoredApiKeyCredential,
   snapshot: ConfigurationSnapshot,
 ): CandidateResolution {
@@ -250,7 +252,7 @@ function resolveStoredApiKey(
 // Provider-level models.json apiKey (rule 1: explicit source blocks substitution)
 // ---------------------------------------------------------------------------
 
-function resolveModelsApiKey(definition: ProviderUsageDefinition, snapshot: ConfigurationSnapshot): CandidateResolution | undefined {
+function resolveModelsApiKey(definition: CredentialDefinition, snapshot: ConfigurationSnapshot): CandidateResolution | undefined {
   const modelsConfig = snapshot.modelsProviders.get(definition.id);
   const rawKey = modelsConfig?.apiKey;
   if (rawKey === undefined) return undefined;
@@ -282,7 +284,7 @@ function resolveModelsApiKey(definition: ProviderUsageDefinition, snapshot: Conf
 // ---------------------------------------------------------------------------
 
 function resolveAmbient(
-  definition: ProviderUsageDefinition,
+  definition: CredentialDefinition,
   snapshot: ConfigurationSnapshot,
   includeAmbientEnvName: boolean,
 ): CandidateResolution {
@@ -389,7 +391,7 @@ function headerPool(headers: Record<string, string> | undefined): readonly strin
 // ---------------------------------------------------------------------------
 
 function resolveStoredOAuth(
-  definition: ProviderUsageDefinition,
+  definition: CredentialDefinition,
   stored: StoredOAuthCredential,
   snapshot: ConfigurationSnapshot,
 ): CandidateResolution {
@@ -471,7 +473,7 @@ function resolveStoredOAuth(
  * the stored OAuth access token is (Pi `toAuth` derivation).
  */
 function resolveStoredOAuthHeaders(
-  definition: ProviderUsageDefinition,
+  definition: CredentialDefinition,
   stored: StoredOAuthCredential,
   snapshot: ConfigurationSnapshot,
 ): { reason: string } | { authorization: string | undefined; resolvedHeaders: Record<string, string> | undefined } {
@@ -536,10 +538,13 @@ function nonEmpty(value: string | undefined): string | undefined {
 }
 
 function configuredEndpointReason(
-  definition: ProviderUsageDefinition,
+  definition: CredentialDefinition,
   modelsConfig: ModelsProviderConfig | undefined,
 ): string | undefined {
   const baseUrl = modelsConfig?.baseUrl;
   if (baseUrl === undefined) return undefined;
+  try {
+    if (definition.clientOrigins.includes(new URL(baseUrl).origin)) return undefined;
+  } catch { /* The existing origin check returns the safe diagnostic. */ }
   return clientOriginIsOfficial(baseUrl, definition.id) ? undefined : UNOFFICIAL_ENDPOINT_REASON;
 }

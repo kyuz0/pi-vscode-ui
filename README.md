@@ -371,3 +371,28 @@ However, FrostPi treats any tool details that include a `diff` as an Edit-like t
 > Implement an extension in Pi's home directory that overrides Pi's built-in Write tool and returns a `diff: string` field in its details, similar to the Edit tool. It is acceptable to construct the value by concatenating `-oldcontent` and `+newcontent`; only the changed line counts need to be accurate, not the hunk positions.
 
 FrostPi will not implement this extension for you. We try to avoid conflicting with user extensions and will not silently change Pi's execution behavior.
+
+### Speech services
+
+Run **FrostPi: Configure Voice Input** from the VS Code command palette to choose
+local speech server discovery, OpenRouter, Hugging Face or a manual API endpoint.
+Local discovery lists models with an explicit speech capability; servers that
+only advertise IDs can still be configured manually. Speech choices do not
+change Pi's chat models. Hosted discovery lists transcription models rather
+than the normal chat catalogue.
+
+For direct hosted requests, set `frostpi.voiceInput.provider` to `openrouter` or
+`huggingface` and select a model. FrostPi reads the selected provider's Pi-owned
+credential (`auth.json`, provider-level `models.json`, or its standard
+`OPENROUTER_API_KEY` / `HF_TOKEN` environment variable) on the extension host.
+Configure credentials through Pi; FrostPi neither stores keys nor executes
+credential commands. Malformed or incompatible explicit credentials produce an
+error without falling back to another account. Hosted URLs are fixed to the
+provider's official transcription endpoint. The `endpoint` setting is used only
+with provider `custom` (the default), which never attaches a saved Pi key.
+
+An inference gateway can supply authentication in custom mode. This works
+without Factory; Factory uses that mode to keep managed keys in its companion.
+Audio is sent to the selected speech service when transcription begins. Service
+upload and duration limits still apply; failures preserve the diagnostic and
+allow an explicit retry with the retained recording.

@@ -1,18 +1,34 @@
+import { resolveSpeechCredential, type ProviderResolutionInput } from "@frostime/provider-usage";
 import type { VoiceInputConfiguration } from "../../shared/model/voiceInputModel.js";
-import { transcriptionUrl, type TranscriptionSettings, type VoiceAudio, type VoiceInputService } from "./voiceInput.js";
+import { SPEECH_ENDPOINTS, transcriptionUrl, type TranscriptionSettings, type VoiceAudio, type VoiceInputService } from "./voiceInput.js";
 
 /** Standard audio API client. A managed deployment can supply its inference gateway. */
 export class TranscriptionClient implements VoiceInputService {
-  constructor(readonly settings: () => TranscriptionSettings) {}
+  constructor(readonly settings: () => TranscriptionSettings, readonly credentials: () => ProviderResolutionInput = () => ({})) {}
 
   configuration(): VoiceInputConfiguration | undefined {
     const value = this.settings();
-    return value.endpoint && value.model ? { maxRecordingSeconds: value.maxRecordingSeconds } : undefined;
+    return (value.provider && value.provider !== "custom" || value.endpoint) && value.model ? { maxRecordingSeconds: value.maxRecordingSeconds } : undefined;
   }
 
   async transcribe(audio: VoiceAudio, signal: AbortSignal): Promise<string> {
     const settings = this.settings();
     if (!this.configuration()) throw new Error("Configure Voice input's transcription API base URL and model in FrostPi settings first.");
+    const provider = settings.provider ?? "custom";
+    const endpoint = provider === "custom" ? settings.endpoint : SPEECH_ENDPOINTS[provider];
+    let authorization: string | undefined;
+    let secrets: readonly string[] = [];
+    if (provider !== "custom") {
+      const credential = await resolveSpeechCredential(provider, this.credentials());
+      if (credential.status !== "ready") throw new Error(`Voice input (${provider}): ${credential.reason}. Configure this provider in Pi before retrying.`);
+      authorization = credential.authorization;
+      secrets = credential.secrets;
+    }
+    // Keep complete diagnostics while removing credentials, including an upstream echo.
+    const safe = (text: string) => {
+      for (const secret of [...secrets, authorization ?? ""].filter(Boolean).sort((a, b) => b.length - a.length)) text = text.split(secret).join("<redacted>");
+      return text.replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/giu, "Bearer <redacted>");
+    };
     signal.throwIfAborted();
     const form = new FormData();
     form.set("model", settings.model);
@@ -22,14 +38,15 @@ export class TranscriptionClient implements VoiceInputService {
     form.set("file", new Blob([Buffer.from(audio.data, "base64")], { type: audio.mimeType }), `recording.${extension}`);
     let response: Response;
     try {
-      response = await fetch(transcriptionUrl(settings.endpoint), {
+      response = await fetch(transcriptionUrl(endpoint), {
         method: "POST", body: form, signal, redirect: "error",
+        headers: authorization ? { Authorization: authorization } : {},
       });
     } catch (error) {
       if (signal.aborted) throw error;
       const failure = error instanceof Error ? error : new Error(String(error));
       const cause = failure.cause instanceof Error ? failure.cause.message : "";
-      throw new Error(`Voice transcription connection failed: ${failure.message}${cause ? ` (${cause})` : ""}. Check the configured service and network connection.`);
+      throw new Error(`Voice transcription connection failed: ${safe(failure.message)}${cause ? ` (${safe(cause)})` : ""}. Check the configured service and network connection.`);
     }
     let body: string;
     try { body = await response.text(); }
@@ -37,7 +54,7 @@ export class TranscriptionClient implements VoiceInputService {
       if (signal.aborted) throw error;
       const failure = error instanceof Error ? error : new Error(String(error));
       const cause = failure.cause instanceof Error ? failure.cause.message : "";
-      throw new Error(`Voice transcription response was interrupted (HTTP ${response.status}): ${failure.message}${cause ? ` (${cause})` : ""}. Check the service connection and retry.`);
+      throw new Error(`Voice transcription response was interrupted (HTTP ${response.status}): ${safe(failure.message)}${cause ? ` (${safe(cause)})` : ""}. Check the service connection and retry.`);
     }
     if (!response.ok) {
       const nextStep: Record<number, string> = {
@@ -50,7 +67,7 @@ export class TranscriptionClient implements VoiceInputService {
         429: "Wait before retrying and check the service's usage limits.",
         504: "The service or gateway timed out. Retry or increase its timeout.",
       };
-      throw new Error(`Voice transcription returned HTTP ${response.status}: ${body || response.statusText}. ${nextStep[response.status] ?? "Check the selected service and its diagnostic."}`);
+      throw new Error(`Voice transcription returned HTTP ${response.status}: ${safe(body || response.statusText)}. ${nextStep[response.status] ?? "Check the selected service and its diagnostic."}`);
     }
     let value: unknown;
     try { value = JSON.parse(body); }

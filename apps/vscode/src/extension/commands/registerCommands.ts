@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { configureVoiceInput } from "../voice/configureVoiceInput.js";
 
 import { captureActiveFileReference } from "../composer/mentions/captureActiveFile.js";
 import { captureActiveSelection } from "../composer/mentions/captureSelection.js";
@@ -37,6 +38,7 @@ export function registerCommands(
 ): void {
   const proxySecrets = new ProxySecretStore(context.secrets);
   context.subscriptions.push(
+    vscode.commands.registerCommand("frostpi.configureVoiceInput", () => reportFailure(configureVoiceInput)),
     vscode.commands.registerCommand("frostpi.focus", () => viewProvider.reveal()),
     vscode.commands.registerCommand("frostpi.copyLinkAddress", (context: unknown) => copyLinkTarget(context, WEB_LINK_SECTION)),
     vscode.commands.registerCommand("frostpi.copyLinkPath", (context: unknown) => copyLinkTarget(context, FILE_LINK_SECTION)),
