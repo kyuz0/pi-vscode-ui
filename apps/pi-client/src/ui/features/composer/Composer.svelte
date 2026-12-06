@@ -155,6 +155,7 @@
       images: draft.images.map((image) => ({ ...image })),
     };
     const text = draft.text;
+    const draftRevision = draft.revision;
     const images = draft.images.map(({ id, name, mimeType, data, size }) => ({ id, name, mimeType, data, size }));
     // Clear on send. Do not clear again on promptResult(ok): extension commands may fill the draft first.
     pendingClearedRevision = clearDraftForSubmission(session.id);
@@ -164,7 +165,7 @@
       sessionId: session.id,
       text,
       images,
-      draftRevision: draft.revision,
+      draftRevision,
       streamingBehavior: requestedStreamingBehavior,
     });
   }

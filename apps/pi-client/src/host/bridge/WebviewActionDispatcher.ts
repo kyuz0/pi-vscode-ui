@@ -68,9 +68,6 @@ const SIDEBAR_ONLY_ACTIONS = new Set<WebviewToHostMessage["type"]>([
   "retryStart",
   "checkPiIntegration",
   "refreshCommands",
-  // Async input and recovery acknowledgements retain their original chat after sidebar navigation.
-  "checkpointComposerText",
-  "acknowledgeQueuedPromptRecovery",
 ]);
 
 const SIDEBAR_COLLECTION_TARGET_ACTIONS = new Set<WebviewToHostMessage["type"]>([
@@ -86,6 +83,9 @@ const SIDEBAR_COLLECTION_TARGET_ACTIONS = new Set<WebviewToHostMessage["type"]>(
   "retryStart",
   "checkPiIntegration",
   "refreshCommands",
+  // Async input and recovery acknowledgements retain their original chat after sidebar navigation.
+  "checkpointComposerText",
+  "acknowledgeQueuedPromptRecovery",
 ]);
 
 /** Absent host capabilities are errors, never silent no-ops ("fake success"). */

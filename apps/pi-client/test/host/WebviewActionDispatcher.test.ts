@@ -23,6 +23,7 @@ describe("Session Tab Host authorization", () => {
       rename: vi.fn().mockResolvedValue(undefined),
       abort: vi.fn(),
       sendPrompt: vi.fn().mockResolvedValue(undefined),
+      finishQueuedPromptRecovery: vi.fn(),
       forkMessage: vi.fn().mockResolvedValue({ cancelled: false, forkSessionId: "fork" }),
     };
     const logger = { error: vi.fn(), info: vi.fn() };
@@ -30,6 +31,7 @@ describe("Session Tab Host authorization", () => {
     const createSessionPanel = vi.fn().mockResolvedValue("created");
     const openComposerEditor = vi.fn().mockResolvedValue("opened");
     const drafts = {
+      textDrafts: { checkpoint: vi.fn(), beginSubmission: vi.fn(), flushConfirmed: vi.fn().mockResolvedValue(undefined) },
       applyMutation: vi.fn(),
       beginSubmission: vi.fn(),
       resolveSubmission: vi.fn(),
@@ -67,6 +69,26 @@ describe("Session Tab Host authorization", () => {
     };
     return { dispatcher, registry, drafts, logger, openPanel, createSessionPanel, openComposerEditor, posted, connection, sidebarConnection };
   }
+
+  it.each(["checkpointComposerText", "acknowledgeQueuedPromptRecovery"] as const)("keeps %s bound to its original chat across panel and sidebar delivery", async (type) => {
+    const { dispatcher, registry, drafts, connection, sidebarConnection } = setup();
+    const message = type === "checkpointComposerText"
+      ? { type, bridgeVersion: BRIDGE_VERSION, sessionId: "source", revision: 4, text: "retained typing" }
+      : { type, bridgeVersion: BRIDGE_VERSION, sessionId: "source", requestId: "recovery", applied: true };
+    await dispatcher.dispatch(message, connection);
+    await dispatcher.dispatch(message, { ...sidebarConnection, sessionId: "another" });
+    if (type === "checkpointComposerText") {
+      expect(drafts.textDrafts.checkpoint).toHaveBeenCalledTimes(2);
+      expect(drafts.textDrafts.checkpoint).toHaveBeenLastCalledWith("source", { revision: 4, text: "retained typing" });
+    } else {
+      expect(drafts.textDrafts.flushConfirmed).toHaveBeenCalledTimes(2);
+      expect(registry.finishQueuedPromptRecovery).toHaveBeenCalledTimes(2);
+      expect(registry.finishQueuedPromptRecovery).toHaveBeenLastCalledWith("source", "recovery", true);
+    }
+    await expect(dispatcher.dispatch({ ...message, sessionId: "other" }, connection)).rejects.toThrow("does not target");
+    registry.hasSession.mockReturnValue(false);
+    await expect(dispatcher.dispatch(message, sidebarConnection)).rejects.toThrow("no longer exists");
+  });
 
   it("returns a request-scoped voice failure when the displayed Session changed before upload dispatch", async () => {
     const { dispatcher, connection, posted } = setup();

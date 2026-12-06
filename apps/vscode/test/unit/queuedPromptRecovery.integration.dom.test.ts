@@ -15,6 +15,7 @@ import type { LocalComposerCommands } from "$ui/features/composer/frostPiCommand
 import { queuedPromptRecoveryRequests } from "$ui/features/composer/queuedPromptRecoveryStore.svelte";
 import { EMPTY_PRESENTATION, presentationStore, toastStore } from "$ui/state/sessionViewStore.svelte";
 import { queuedRecoveryHost } from "../../../pi-client/test/fixtures/queuedRecoveryHost.js";
+import { ComposerTextDrafts } from "../../../pi-client/src/host/bridge/ComposerTextDrafts.js";
 
 const png = {
   id: "new-image", name: "pixel.png", mimeType: "image/png" as const,
@@ -44,6 +45,33 @@ afterEach(async () => {
 });
 
 describe("Restore all across shared UI, Host, Runtime and actual child transport", () => {
+  it("saves the first edit after a successful send at the same revision as the composer", async () => {
+    const fixture = await queuedRecoveryHost();
+    fixtures.push(fixture);
+    const surface = fixture.presentation();
+    disconnect = connectHostBridge(surface.transport);
+    unsubscribe = onHostMessage(applyHostMessage);
+    const view = render(ClientApp, { props: { localComposerCommands: localCommands, providerUsageSource: noUsage } });
+    postToHost({ type: "ready" });
+    await view.findByRole("textbox", { name: "Message Pi" });
+    setDraft(fixture.sessionId, "webview", { text: "active", images: [] });
+    await fireEvent.click(view.getByRole("button", { name: "Send to Pi" }));
+    await waitFor(() => expect(fixture.registry.sessionView(fixture.sessionId)?.isStreaming).toBe(true));
+    const input = view.getByRole("textbox", { name: "Message Pi" });
+    const editor = EditorView.findFromDOM(input)!;
+    editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: "first new edit" } });
+    await waitFor(() => expect(fixture.drafts.textDrafts!.get(fixture.sessionId)).toMatchObject({
+      text: "first new edit", revision: getDraft(fixture.sessionId).revision,
+    }));
+    await fixture.drafts.textDrafts!.flushConfirmed();
+    expect(fixture.host.storage.get<{ drafts: { text: string }[] }>("frostpi.composerText.v1")?.drafts)
+      .toContainEqual(expect.objectContaining({ text: "first new edit" }));
+    const restored = new ComposerTextDrafts(fixture.host.storage, {
+      canPersist: () => true, retainSession: () => Promise.resolve(), reportError: error => { throw error; },
+    });
+    expect(restored.get(fixture.sessionId)?.text).toBe("first new edit");
+  });
+
   it("delivers a failed Sidebar send to its replacement view and persists the first subsequent edit", async () => {
     const fixture = await queuedRecoveryHost("pi");
     fixtures.push(fixture);
