@@ -4,7 +4,7 @@ description: Sanitization, file references, streaming Mermaid, and source-text c
 scope:
   - /apps/pi-client/src/ui/features/conversation/markdown/**
   - /apps/pi-client/src/ui/features/conversation/diffPresentation.ts
-updated: 2026-11-30
+updated: 2026-12-06
 ---
 
 # Conversation Markdown Rendering

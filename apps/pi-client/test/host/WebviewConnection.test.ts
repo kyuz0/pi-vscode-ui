@@ -93,7 +93,7 @@ describe("per-presentation Webview synchronization", () => {
 
     endpointA.receive({ type: "ready", bridgeVersion: BRIDGE_VERSION });
     endpointB.receive({ type: "ready", bridgeVersion: BRIDGE_VERSION });
-    await waitFor(() => endpointA.messages.length >= 2 && endpointB.messages.length >= 2);
+    await waitFor(() => endpointA.messages.length >= 3 && endpointB.messages.length >= 3);
     endpointA.messages.length = 0;
     endpointB.messages.length = 0;
 
@@ -166,7 +166,7 @@ describe("per-presentation Webview synchronization", () => {
     );
 
     endpoint.receive({ type: "ready", bridgeVersion: BRIDGE_VERSION });
-    await waitFor(() => endpoint.messages.length === 2);
+    await waitFor(() => endpoint.messages.length === 3);
     expect(endpoint.messages[0]).toMatchObject({
       type: "snapshot",
       draft: null,
@@ -214,7 +214,7 @@ describe("per-presentation Webview synchronization", () => {
       hostInputs(),
     );
     endpoint.receive({ type: "ready", bridgeVersion: BRIDGE_VERSION });
-    await waitFor(() => endpoint.messages.length === 2);
+    await waitFor(() => endpoint.messages.length === 3);
     endpoint.messages.length = 0;
 
     endpoint.setDeliveryResult(failure);
@@ -266,8 +266,8 @@ describe("per-presentation Webview synchronization", () => {
     connection.refreshDraftOwnership("panel");
     endpoint.setDeliveryResult(true);
     finishDelivery(true);
-    await waitFor(() => endpoint.messages.length >= 3);
-    expect(endpoint.messages[2]).toMatchObject({
+    await waitFor(() => endpoint.messages.length >= 4);
+    expect(endpoint.messages[3]).toMatchObject({
       type: "snapshot", draft: { text: "recovered\n\nbefore recovery" },
       presentation: { displayedSession: { queuedPromptRecovery: { state: "ready" } } },
     });
@@ -291,7 +291,7 @@ describe("per-presentation Webview synchronization", () => {
     connection.focusComposer();
     endpoint.setDeliveryResult(false);
     endpoint.receive({ type: "ready", bridgeVersion: BRIDGE_VERSION });
-    await waitFor(() => endpoint.messages.length === 2);
+    await waitFor(() => endpoint.messages.length === 3);
     expect(delivered).not.toHaveBeenCalled();
     expect(endpoint.messages).not.toContainEqual(expect.objectContaining({ type: "replaceComposerText" }));
     expect(endpoint.messages).not.toContainEqual(expect.objectContaining({ type: "focusComposer" }));
@@ -342,10 +342,11 @@ describe("per-presentation Webview synchronization", () => {
     connection.focusComposer();
     expect(endpoint.messages).toEqual([]);
     endpoint.receive({ type: "ready", bridgeVersion: BRIDGE_VERSION });
-    await waitFor(() => endpoint.messages.length === 3);
+    await waitFor(() => endpoint.messages.length === 4);
     expect(endpoint.messages.map((message) => (message as { type: string }).type)).toEqual([
       "snapshot",
       "setChatTypography",
+      "setContentMaxWidth",
       "focusComposer",
     ]);
     expect(endpoint.messages).toContainEqual(expect.objectContaining({
@@ -385,6 +386,7 @@ function hostInputs() {
       message: { fontSize: 13 },
       composer: { fontSize: 14 },
     }),
+    readContentMaxWidth: () => "100%",
   };
 }
 
