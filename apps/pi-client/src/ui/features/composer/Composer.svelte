@@ -59,7 +59,8 @@
     $queuedPromptRecoveryRequests[session.id] !== undefined || session.queuedPromptRecovery.state === "recovering",
   );
   const voiceDraft = $derived($voiceDrafts[session.id]);
-  const canSend = $derived(!voiceDraft && (draft.text.trim().length > 0 || draft.images.length > 0) && !unavailable && !pendingRequestId && !recoveryBusy);
+  const canSend = $derived(!voiceDraft && (draft.text.trim().length > 0 || draft.images.length > 0)
+    && draft.images.length <= session.attachmentLimits.maxImages && !unavailable && !pendingRequestId && !recoveryBusy);
   const canRecoverDraft = $derived(!voiceDraft && !draft.text.length && !draft.images.length && Boolean(draft.lastText?.length) && !pendingRequestId && !recoveryBusy);
   const supportsImages = $derived(modelSupportsImages(session.model));
 
@@ -169,18 +170,17 @@
   }
 
   async function handlePastedImages(files: File[]): Promise<void> {
-    if (recoveryBusy) {
-      showToast("info", "Wait for pending message recovery to finish before adding images.");
-      return;
-    }
+    const targetSessionId = session.id;
+    const targetAuthority = draftAuthority;
+    const { maxImages, maxImageBytes } = session.attachmentLimits;
     const accepted: DraftImage[] = [];
     for (const file of files) {
       if (!isSupportedMime(file.type)) {
         showToast("warning", `Unsupported image type: ${file.type}`);
         continue;
       }
-      if (file.size > session.attachmentLimits.maxImageBytes) {
-        showToast("warning", `${file.name || "Pasted image"} is larger than ${formatBytes(session.attachmentLimits.maxImageBytes)}.`);
+      if (file.size > maxImageBytes) {
+        showToast("warning", `${file.name || "Pasted image"} is larger than ${formatBytes(maxImageBytes)}.`);
         continue;
       }
       const dataUrl = await readDataUrl(file);
@@ -194,15 +194,11 @@
       });
     }
     if (!accepted.length) return;
-    // Reading files is asynchronous: recovery may have started while this paste was in flight.
-    if (recoveryBusy) {
-      showToast("info", "Wait for pending message recovery to finish before adding images.");
-      return;
-    }
-    updateDraft(session.id, draftAuthority, (current) => {
-      const images = [...current.images, ...accepted].slice(0, session.attachmentLimits.maxImages);
-      if (current.images.length + accepted.length > session.attachmentLimits.maxImages) {
-        showToast("warning", `A prompt can include at most ${session.attachmentLimits.maxImages} images.`);
+    // Completion belongs to the original chat, even during navigation or recovery.
+    updateDraft(targetSessionId, targetAuthority, (current) => {
+      const images = [...current.images, ...accepted];
+      if (images.length > maxImages) {
+        showToast("warning", `All pasted images were kept. Send up to ${maxImages} images at a time.`);
       }
       return { ...current, images };
     });
@@ -211,6 +207,9 @@
 
 <div class="composer-shell" class:composer-expanded={expanded}>
   <AttachmentStrip images={draft.images} disabled={recoveryBusy} onremove={removeImage} />
+  {#if draft.images.length > session.attachmentLimits.maxImages}
+    <div class="composer-warning" role="status">All {draft.images.length} images are kept here. Send up to {session.attachmentLimits.maxImages} at a time.</div>
+  {/if}
   {#if recoveryBusy}
     <div class="composer-warning" role="status">Restoring pending messages… Editing resumes when the draft is ready.</div>
   {/if}

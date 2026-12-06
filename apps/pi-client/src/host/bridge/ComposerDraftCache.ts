@@ -9,6 +9,7 @@ export function createComposerDraftCache(host: ClientHost, registry: SessionRegi
   return new ComposerDraftCache(host, new ComposerTextDrafts(host.storage, {
     canPersist: (id) => registry.hasSession(id) && registry.sessionView(id)?.isEphemeral === false,
     retainSession: (id) => registry.retainComposerDraft(id),
+    recoverSubmission: (id, requestId, text, images) => registry.recoverUnconfirmedSubmission(id, requestId, text, images),
     reportError: (error) => {
       logger.error("Could not save prompt draft", error);
       const cause = error instanceof Error ? error.message : String(error);
@@ -198,7 +199,7 @@ export class ComposerDraftCache {
   #set(sessionId: string, draft: ComposerDraftView, notify = true, options: { checkpointText?: boolean } = {}): void {
     const copy = cloneDraft(draft);
     this.#drafts.set(sessionId, copy);
-    if (options.checkpointText !== false) this.textDrafts?.checkpoint(sessionId, { revision: copy.revision, text: copy.text });
+    if (options.checkpointText !== false) this.textDrafts?.checkpoint(sessionId, { revision: copy.revision, text: copy.text, images: copy.images });
     if (notify) this.#changeEmitter.fire({ sessionId, draft: cloneDraft(copy) });
   }
 }

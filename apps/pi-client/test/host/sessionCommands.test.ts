@@ -528,7 +528,7 @@ describe("Host slash commands through the real Registry and child-process path",
       expect(userPrompts(view(sessionId))).toEqual(["first", "second"]);
     });
 
-    it("warns about discarding queued messages before stopping a running reply", async () => {
+    it("confirms stopping a running reply while preserving its queued messages", async () => {
       const fixture = await host();
       const { registry, view } = fixture;
       const sessionId = await fixture.startSession();
@@ -543,13 +543,14 @@ describe("Host slash commands through the real Registry and child-process path",
       fixture.answerWarningDialogs(undefined);
       await registry.stopSession(sessionId);
       expect(fixture.warningDialogs.at(-1)).toContain("Stopping this session's Pi process will stop its active response");
-      expect(fixture.warningDialogs.at(-1)).toContain("Any queued messages will be discarded.");
+      expect(fixture.warningDialogs.at(-1)).toContain("Queued messages and their attachments are kept paused.");
       expect(view(sessionId).isStreaming).toBe(true);
       expect(view(sessionId).queuedFollowUps).toHaveLength(1);
 
       fixture.answerWarningDialogs("first-button");
       await registry.stopSession(sessionId);
-      expect(view(sessionId)).toMatchObject({ status: "stopped", queuedFollowUps: [] });
+      expect(view(sessionId).status).toBe("stopped");
+      expect(view(sessionId).queuedFollowUps).toEqual([expect.objectContaining({ text: "follow up", paused: true })]);
     });
 
     it("neither stops nor deletes a temporary Session, which could not start again", async () => {

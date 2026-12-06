@@ -11,6 +11,8 @@ const release = arg("--recovery-release");
 const clearRelease = arg("--recovery-clear-release");
 const admissionRelease = arg("--recovery-admission-release");
 const compactRelease = arg("--recovery-compact-release");
+const promoteRelease = arg("--recovery-promote-release");
+let provisionallyPromoted = false;
 let streaming = false;
 let compacting = false;
 let sequence = 0;
@@ -84,6 +86,10 @@ async function handle(command) {
       respond(id, { userMessages: 0, assistantMessages: 0, toolCalls: 0, toolResults: 0, totalMessages: entries.length,
         tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }, cost: 0 }); return;
     case "prompt": {
+      if (command.message === "reject-manual") {
+        send({ type: "response", id, success: false, error: "Synthetic explicit rejection" });
+        return;
+      }
       if (command.message === "delayed") await waitForFile(admissionRelease);
       const item = { text: command.message, images: command.images };
       if (streaming) {
@@ -121,11 +127,21 @@ async function handle(command) {
       send({ type: "compaction_end" });
       respond(id, {}); return;
     case "abort":
-      finish(); respond(id); return;
+      streaming = false;
+      send({ type: "agent_end", messages: [], willRetry: false });
+      send({ type: omp ? "session_settled" : "agent_settled", aborted: true });
+      respond(id); return;
     default: respond(id); return;
   }
 }
-const poll = release ? setInterval(() => { if (fs.existsSync(release)) finish(); }, 5) : undefined;
+const poll = release || promoteRelease ? setInterval(() => {
+  if (release && fs.existsSync(release)) finish();
+  if (promoteRelease && !provisionallyPromoted && steering.length && fs.existsSync(promoteRelease)) {
+    provisionallyPromoted = true;
+    send({ type: "agent_settled" });
+    send({ type: "agent_start" });
+  }
+}, 5) : undefined;
 send({ type: "ready", protocolVersion: 1, supportedProtocolVersions: [1, 2] });
 const input = readline.createInterface({ input: process.stdin });
 input.on("line", (line) => {

@@ -15,12 +15,13 @@ export interface ComposerDraftView extends ComposerDraftContent {
   revision: number;
 }
 
-/** Durable text only; live image bytes remain with the Composer handoff cache. */
+/** Revision-ordered draft checkpoint; omitted images retain the previous attachment checkpoint. */
 export interface ComposerTextCheckpoint {
   revision: number;
   text: string;
   lastText?: string;
   seedId?: string;
+  images?: ComposerDraftImageView[];
 }
 
 export interface ComposerTextRestoration {

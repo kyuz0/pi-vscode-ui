@@ -27,6 +27,99 @@ function gate() {
 }
 
 describe("per-chat text checkpoints", () => {
+  const image = { id: "pixel", name: "pixel.png", mimeType: "image/png" as const, size: 68,
+    data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7nkAAAAASUVORK5CYII=" };
+
+  it("persists recovered images through text edits and respects explicit image removal after restart", async () => {
+    const f = fixture();
+    const drafts = f.create();
+    drafts.checkpoint("one", { revision: 1, text: "recovered", images: [image] });
+    drafts.checkpoint("one", { revision: 2, text: "new typing" });
+    await drafts.flushConfirmed();
+    const restored = f.create();
+    expect(restored.get("one")).toMatchObject({ text: "new typing", images: [image] });
+    restored.checkpoint("one", { revision: 3, text: "new typing", images: [] });
+    restored.checkpoint("one", { revision: 4, text: "later typing" });
+    await restored.flushConfirmed();
+    expect(f.create().get("one")).toMatchObject({ text: "later typing", images: [] });
+  });
+
+  it("retains image-only drafts and restores all their bytes after a failed send", async () => {
+    const f = fixture();
+    const drafts = f.create();
+    drafts.checkpoint("one", { revision: 1, text: "", images: [image] });
+    await drafts.flushConfirmed();
+    expect(f.options.retainSession).toHaveBeenCalledWith("one");
+    expect(f.create().get("one")?.images).toEqual([image]);
+    drafts.beginSubmission("one", "send", { revision: 1, text: "", images: [image] });
+    drafts.resolveSubmission("one", "send", false);
+    await drafts.flushConfirmed();
+    expect(f.create().get("one")?.images).toEqual([image]);
+  });
+
+  it("does not confirm a durable handoff while storage is failing", async () => {
+    const f = fixture();
+    const write = f.update.getMockImplementation()!;
+    f.update.mockRejectedValue(new Error("disk full"));
+    const drafts = f.create();
+    drafts.checkpoint("one", { revision: 1, text: "retain", images: [image] });
+    await expect(drafts.flushConfirmed()).rejects.toThrow("Original messages remain recoverable in Pending");
+    expect(drafts.get("one")?.images).toEqual([image]);
+    expect(f.options.reportError).toHaveBeenCalled();
+    f.update.mockImplementation(write);
+    await expect(drafts.flushConfirmed()).resolves.toBeUndefined();
+    expect(f.create().get("one")?.images).toEqual([image]);
+  });
+
+  it("retries session retention before it can confirm saving a recovered draft", async () => {
+    const f = fixture();
+    f.options.retainSession.mockRejectedValue(new Error("session metadata write failed"));
+    const drafts = f.create();
+    drafts.checkpoint("one", { revision: 1, text: "retain", images: [image] });
+    await expect(drafts.flushConfirmed()).rejects.toThrow("Original messages remain recoverable in Pending");
+    expect(f.update).not.toHaveBeenCalled();
+    f.options.retainSession.mockResolvedValue();
+    await drafts.flushConfirmed();
+    expect(f.options.retainSession.mock.calls.length).toBeGreaterThan(1);
+    expect(f.create().get("one")?.images).toEqual([image]);
+  });
+
+  it("retains submitted text and images through a host restart before runtime admission", async () => {
+    const f = fixture();
+    const drafts = f.create();
+    drafts.beginSubmission("one", "send-before-startup", { revision: 1, text: "original submission", images: [image] });
+    drafts.checkpoint("one", { revision: 3, text: "new typing" });
+    await drafts.flushConfirmed();
+    const before = f.saved() as { submissions: unknown[] };
+    expect(before.submissions).toHaveLength(1);
+    const admitted = gate();
+    const received: unknown[] = [];
+    const restored = new ComposerTextDrafts(f.storage, { ...f.options,
+      recoverSubmission: async (sessionId, requestId, text, images) => {
+        received.push({ sessionId, requestId, text, images });
+        await admitted.promise;
+      },
+    });
+    await vi.waitFor(() => expect(received).toHaveLength(1));
+    expect(restored.get("one")?.text).toBe("new typing");
+    expect(received[0]).toEqual({ sessionId: "one", requestId: "send-before-startup", text: "original submission", images: [image] });
+    expect((f.saved() as { submissions: unknown[] }).submissions).toHaveLength(1);
+    admitted.release();
+    await restored.flushConfirmed();
+    expect((f.saved() as { submissions: unknown[] }).submissions).toEqual([]);
+  });
+
+  it("preserves unreadable attachment storage while healthy draft updates still save", async () => {
+    const broken = { sessionId: "broken", revision: 1, text: "retain", images: "unreadable" };
+    const f = fixture({ version: 1, drafts: [broken] });
+    const drafts = f.create();
+    expect(f.options.reportError).toHaveBeenCalled();
+    drafts.checkpoint("healthy", { revision: 1, text: "usable" });
+    await drafts.flushConfirmed();
+    const saved = f.saved() as { drafts: unknown[] };
+    expect(saved.drafts).toContainEqual(broken);
+    expect(saved.drafts).toContainEqual({ sessionId: "healthy", revision: 1, text: "usable" });
+  });
   it("restores exact independent text in a fresh host, without saving attachment data", async () => {
     const f = fixture(); const drafts = f.create();
     drafts.checkpoint("one", { revision: 1, text: "  first\nUnicode: α 🦉\n", seedId: "seed" });

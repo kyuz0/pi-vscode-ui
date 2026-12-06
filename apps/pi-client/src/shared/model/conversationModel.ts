@@ -116,8 +116,14 @@ export type ConversationItemView = AgentTurnView | ConversationAnnotationView | 
 /** Local prompt accepted into one of Pi's streaming queues. It is not yet part of persisted conversation order. */
 export interface QueuedPromptView {
   id: string;
+  sourceRequestId?: string;
   editable?: true;
   editing?: boolean;
+  /** Interrupted input waits for an explicit send, never an automatic retry. */
+  paused?: true;
+  deliveryUncertain?: true;
+  delivery?: "steer" | "followUp";
+  editText?: string;
   text: string;
   images: ImageAttachmentView[];
   timestamp: number;

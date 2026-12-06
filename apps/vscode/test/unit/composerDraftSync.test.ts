@@ -24,6 +24,19 @@ describe("Webview Composer draft synchronization", () => {
 
   afterEach(() => { clientCapabilities.set(VSCODE_CLIENT_UI_CAPABILITIES); });
 
+  it("checkpoints image changes, omits their bytes on text edits, and restores their data URLs", () => {
+    const image = { id: "image", name: "shot.png", mimeType: "image/png" as const, data: "AA==", size: 1 };
+    updateDraft("session", "webview", (draft) => ({ ...draft, images: [{ ...image, dataUrl: "data:image/png;base64,AA==" }] }));
+    expect(bridge.postToHost).toHaveBeenLastCalledWith({ type: "checkpointComposerText", sessionId: "session", revision: 1, text: "", images: [image] });
+    updateDraft("session", "webview", (draft) => ({ ...draft, text: "new text" }));
+    expect(bridge.postToHost).toHaveBeenLastCalledWith({ type: "checkpointComposerText", sessionId: "session", revision: 2, text: "new text" });
+    composerDrafts.set({});
+    applyTextCheckpoint("session", { revision: 2, text: "new text", images: [image] });
+    expect(get(composerDrafts).session?.images).toEqual([{ ...image, dataUrl: "data:image/png;base64,AA==" }]);
+    updateDraft("session", "webview", (draft) => ({ ...draft, images: [] }));
+    expect(bridge.postToHost).toHaveBeenLastCalledWith({ type: "checkpointComposerText", sessionId: "session", revision: 3, text: "new text", images: [] });
+  });
+
   it("keeps text local when a host does not support persisted prompt drafts", () => {
     clientCapabilities.set({ ...VSCODE_CLIENT_UI_CAPABILITIES, persistentComposerText: false });
     updateDraft("session", "webview", draft => ({ ...draft, text: "desktop-local draft" }));

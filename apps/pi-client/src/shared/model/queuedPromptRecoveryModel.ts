@@ -2,7 +2,7 @@ import type { ComposerDraftContent } from "./composerDraftModel.js";
 
 export interface QueuedPromptRecoveryView {
   state: "unavailable" | "ready" | "recovering";
-  reason?: "session-unavailable" | "compacting" | "images-not-supported" | "image-limit";
+  reason?: "session-unavailable" | "compacting" | "images-not-supported" | "image-limit" | "stopping";
 }
 
 export const UNAVAILABLE_QUEUED_PROMPT_RECOVERY: QueuedPromptRecoveryView = {
@@ -27,16 +27,12 @@ export interface QueuedPromptRecoveryOutcome {
   warnings: QueuedPromptRecoveryWarning[];
 }
 
-/** Preserve existing attachments if a returned image group no longer fits; report the omission. */
+/** A concurrent edit must not turn a recovery into silent attachment loss. */
 export function fitRecoveryImagesToDraft(
   outcome: QueuedPromptRecoveryOutcome,
   draftImageCount: number,
   maxImages: number,
 ): QueuedPromptRecoveryOutcome {
   if (!outcome.content.images.length || outcome.content.images.length + draftImageCount <= maxImages) return outcome;
-  return {
-    ...outcome,
-    content: { ...outcome.content, images: [] },
-    warnings: [...new Set<QueuedPromptRecoveryWarning>([...outcome.warnings, "images-dropped"])],
-  };
+  throw new Error("The draft changed and no longer has room for these images. Pending messages are preserved; make room or send them individually.");
 }

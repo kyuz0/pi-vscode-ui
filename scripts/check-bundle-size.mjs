@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { root } from "./lib.mjs";
 
 const budgets = new Map([
-  ["apps/vscode/dist/extension/extension.cjs", 1_200_000],
+  ["apps/vscode/dist/extension/extension.cjs", 1_220_000], // Durable prompt/attachment checkpoints and pending-delivery recovery
   ["apps/vscode/dist/webview/webview.js", 900_000], // Existing conversation UI plus dependency-free voice capture and waveform
   ["apps/vscode/dist/webview/webview.css", 174_000], // Transcript menus; Svelte scope hash lengths vary with the build path
 ]);

@@ -291,7 +291,7 @@ describe("Session Tab Host authorization", () => {
     expect(drafts.applyMutation).not.toHaveBeenCalled();
     expect(drafts.beginSubmission).not.toHaveBeenCalled();
     expect(drafts.resolveSubmission).not.toHaveBeenCalled();
-    expect(registry.sendPrompt).toHaveBeenCalledWith("source", "local", [], "followUp");
+    expect(registry.sendPrompt).toHaveBeenCalledWith("source", "local", [], "followUp", "prompt");
     expect(posted).toContainEqual(expect.objectContaining({ type: "promptResult", ok: true }));
   });
 
