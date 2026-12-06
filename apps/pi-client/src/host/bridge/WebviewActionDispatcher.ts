@@ -83,6 +83,9 @@ const SIDEBAR_COLLECTION_TARGET_ACTIONS = new Set<WebviewToHostMessage["type"]>(
   "retryStart",
   "checkPiIntegration",
   "refreshCommands",
+  // Async input and recovery acknowledgements retain their original chat after sidebar navigation.
+  "checkpointComposerText",
+  "acknowledgeQueuedPromptRecovery",
 ]);
 
 /** Absent host capabilities are errors, never silent no-ops ("fake success"). */
@@ -191,6 +194,15 @@ export class WebviewActionDispatcher {
       case "acknowledgeVoiceInput":
         connection.acknowledgeVoiceInputResult?.(message.requestId);
         return;
+      case "acknowledgeQueuedPromptRecovery":
+        try {
+          if (message.applied) await this.#drafts.textDrafts?.flushConfirmed();
+        } catch (error) {
+          this.#registry.finishQueuedPromptRecovery(message.sessionId, message.requestId, false);
+          throw error;
+        }
+        this.#registry.finishQueuedPromptRecovery(message.sessionId, message.requestId, message.applied);
+        return;
       case "cancelVoiceInput":
         connection.cancelVoiceInputRequest?.(message.requestId);
         return;
@@ -260,6 +272,7 @@ export class WebviewActionDispatcher {
         this.#drafts.textDrafts.checkpoint(message.sessionId, {
           revision: message.revision, text: message.text,
           ...(message.seedId ? { seedId: message.seedId } : {}),
+          ...(message.images !== undefined ? { images: message.images } : {}),
         });
         return;
       case "updateComposerDraft":
@@ -303,7 +316,7 @@ export class WebviewActionDispatcher {
           || this.#drafts.hasPendingSubmission(message.sessionId) || this.#drafts.hasPendingRecovery(message.sessionId);
         try {
           this.#drafts.textDrafts?.beginSubmission(message.sessionId, message.requestId, {
-            revision: message.draftRevision, text: message.text,
+            revision: message.draftRevision, text: message.text, images: message.images,
           });
           const submitted = hostOwnsDraft
             ? this.#drafts.beginSubmission(message.sessionId, message.requestId, {
@@ -316,7 +329,7 @@ export class WebviewActionDispatcher {
           if (this.#drafts.hasPendingRecovery(message.sessionId)) {
             throw new Error("Wait for pending-message recovery before sending another message.");
           }
-          await this.#registry.sendPrompt(message.sessionId, submitted.text, submitted.images, message.streamingBehavior);
+          await this.#registry.sendPrompt(message.sessionId, submitted.text, submitted.images, message.streamingBehavior, message.requestId);
           if (hostOwnsDraft) this.#drafts.resolveSubmission(message.sessionId, message.requestId, true);
           this.#drafts.resolveTextSubmission(message.sessionId, message.requestId, true, { notify: false });
           connection.post({ type: "promptResult", requestId: message.requestId, ok: true });
@@ -497,10 +510,11 @@ export class WebviewActionDispatcher {
         throw new Error("Pending images and the current draft exceed the Composer image limit. Pending messages were not changed.");
       }
       if (hostOwnsDraft) release = this.#drafts.beginRecovery(message.sessionId);
-      const outcome = await this.#registry.restoreQueuedPrompts(message.sessionId);
+      const outcome = await this.#registry.restoreQueuedPrompts(message.sessionId, message.requestId);
       if (!this.#registry.hasSession(message.sessionId)) throw new Error("This FrostPi Session no longer exists.");
       connection.deliverQueuedPromptRecovery(message.requestId, message.sessionId, outcome);
     } catch (error) {
+      this.#registry.finishQueuedPromptRecovery(message.sessionId, message.requestId, false);
       connection.post({
         type: "restoreQueuedPromptsResult", sessionId: message.sessionId, requestId: message.requestId,
         ok: false, error: error instanceof Error ? error.message : String(error),

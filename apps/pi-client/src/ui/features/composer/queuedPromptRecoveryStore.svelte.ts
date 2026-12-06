@@ -79,6 +79,7 @@ export type QueuedPromptRecoveryResultClaim =
       merge: ComposerDraftContent | null;
       focus: boolean;
       feedback: QueuedPromptRecoveryFeedback;
+      applied: boolean;
     };
 
 /**
@@ -95,18 +96,23 @@ export function claimQueuedPromptRecoveryResult(result: RestoreQueuedPromptsResu
   });
   let feedback: QueuedPromptRecoveryFeedback;
   let merge: ComposerDraftContent | null = null;
+  let applied = result.ok;
   if (!result.ok) {
     // The request may have failed before or after the runtime changed its queue.
     feedback = { level: "error", headline: "Could not confirm recovery. Check pending messages.", details: [] };
   } else if (result.draftTarget === "webview-merge") {
-    // The latest draft owns its attachments; returned images that no longer fit are omitted, not sliced.
-    const fitted = fitRecoveryImagesToDraft(result.outcome, getDraft(result.sessionId).images.length, request.maxImages);
-    merge = hasContent(fitted.content) ? fitted.content : null;
-    feedback = outcomeFeedback(fitted, merge !== null);
+    try {
+      const fitted = fitRecoveryImagesToDraft(result.outcome, getDraft(result.sessionId).images.length, request.maxImages);
+      merge = hasContent(fitted.content) ? fitted.content : null;
+      feedback = outcomeFeedback(fitted, merge !== null);
+    } catch (error) {
+      applied = false;
+      feedback = { level: "error", headline: "Pending messages were preserved.", details: [error instanceof Error ? error.message : String(error)] };
+    }
   } else {
     feedback = outcomeFeedback(result.outcome, true);
   }
-  return { kind: "accepted", sessionId: result.sessionId, merge, focus: result.ok, feedback };
+  return { kind: "accepted", sessionId: result.sessionId, merge, focus: applied, feedback, applied };
 }
 
 const WARNING_DETAILS: Record<QueuedPromptRecoveryOutcome["warnings"][number], string> = {
@@ -119,6 +125,8 @@ const WARNING_DETAILS: Record<QueuedPromptRecoveryOutcome["warnings"][number], s
 
 function unavailableReason(view: QueuedPromptRecoveryView): string {
   switch (view.reason) {
+    case "stopping":
+      return "Stop is finishing. Your pending messages are preserved.";
     case "compacting":
       return "Wait for compaction to finish before restoring pending messages.";
     case "images-not-supported":

@@ -1,6 +1,6 @@
 # File path completion
 
-Typing `@` starts text-only path completion. FrostPi never reads or injects the referenced file or directory into the prompt.
+Typing `@` completes path references, never file contents. Shared search is owned by `apps/pi-client/src/host/file-search/`; this adapter supplies the VS Code editor specials.
 
 - Typing `@` with an empty or matching query lists built-in specials first: `Selection` (`` ref:`path:start-end` ``, current line when the selection is empty) and `CurrentFile` (`` ref:`path` ``). Both insert path/line references only.
 - The Extension Host searches only the active session working directory by invoking `fd` from PATH or Pi's managed bin directory. It prefers the first discovered fd 10.0.0 or newer. If only an older version exists, file completion remains available, directory rows are disabled, and VS Code warns once on first use. Missing `fd` is reported in the completion menu.

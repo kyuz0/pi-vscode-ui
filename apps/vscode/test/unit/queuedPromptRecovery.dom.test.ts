@@ -314,7 +314,7 @@ describe("pending message recovery results", () => {
     expect(postMessage.mock.calls.map(([message]) => message.type)).not.toContain("sendPrompt");
   });
 
-  it("preserves existing attachments when the backend returns more images than fit", async () => {
+  it("preserves the entire current draft and rejects recovery when returned images no longer fit", async () => {
     presentationStore.set(presentation("sidebar", session("session", { maxImages: 4 })));
     setDraft("session", "webview", { text: "kept", images: ["d1", "d2", "d3"].map(draftImage) });
     const view = render(ClientApp, { props: { localComposerCommands: stubCommands } });
@@ -330,7 +330,8 @@ describe("pending message recovery results", () => {
       },
     });
 
-    await waitFor(() => expect(getDraft("session").text).toBe("recovered text\n\nkept"));
+    await waitFor(() => expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "acknowledgeQueuedPromptRecovery", sessionId: "session", requestId, applied: false })));
+    expect(getDraft("session").text).toBe("kept");
     expect(getDraft("session").images.map(({ id }) => id)).toEqual(["d1", "d2", "d3"]);
   });
 
@@ -484,7 +485,7 @@ describe("pending message recovery availability", () => {
     expect(restoreButton(view.container).disabled).toBe(false);
   });
 
-  it("drops a paste whose image files finish loading after recovery started", async () => {
+  it("keeps a paste whose image files finish loading after recovery started", async () => {
     presentationStore.set(presentation("sidebar", session()));
     setDraft("session", "webview", { text: "start", images: [] });
     const view = render(ClientApp, { props: { localComposerCommands: stubCommands } });
@@ -506,8 +507,39 @@ describe("pending message recovery availability", () => {
       await fireEvent.click(view.getByRole("button", { name: /Restore all/ }));
       await finishReading();
       await tick();
-      expect(getDraft("session").images).toEqual([]);
+      expect(getDraft("session").images).toEqual([expect.objectContaining({ name: "pasted.png", data: "c3ludGhldGlj" })]);
       expect(getDraft("session").text).toBe("start");
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it("keeps a delayed paste in its originating chat after sidebar navigation", async () => {
+    presentationStore.set(presentation("sidebar", session()));
+    const view = render(ClientApp, { props: { localComposerCommands: stubCommands } });
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- Invoked with its original reader below.
+    const nativeRead = FileReader.prototype.readAsDataURL;
+    let finishReading: (() => Promise<void>) | undefined;
+    const read = vi.spyOn(FileReader.prototype, "readAsDataURL").mockImplementation(function (this: FileReader, file: Blob) {
+      finishReading = () => new Promise<void>((resolve) => {
+        this.addEventListener("loadend", () => resolve(), { once: true });
+        nativeRead.call(this, file);
+      });
+    });
+    try {
+      await fireEvent.paste(view.container.querySelector(".cm-content")!, {
+        clipboardData: { files: [new File(["synthetic"], "origin.png", { type: "image/png" })] },
+      });
+      if (!finishReading) throw new Error("Expected the origin paste to begin reading");
+      presentationStore.update((current) => ({ ...current,
+        sessions: [...current.sessions, summary("other-session")], activeSessionId: "other-session",
+        displayedSession: session("other-session", { queued: [] }),
+      }));
+      await tick();
+      await finishReading();
+      await waitFor(() => expect(getDraft("session").images).toHaveLength(1));
+      expect(getDraft("other-session").images).toEqual([]);
+      expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "checkpointComposerText", sessionId: "session" }));
     } finally {
       read.mockRestore();
     }

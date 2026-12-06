@@ -1,4 +1,5 @@
 import { get } from "svelte/store";
+import { postToHost } from "./hostBridge";
 import { deliverVoiceInput } from "../features/voice/voiceInputClient";
 
 import { BRIDGE_VERSION } from "$shared/bridge/bridgeVersion";
@@ -27,6 +28,9 @@ export function applyHostMessage(message: HostToWebviewMessage): void {
       break;
     case "setChatTypography":
       applyChatTypography(message.typography);
+      break;
+    case "setContentMaxWidth":
+      document.documentElement.style.setProperty("--content-max-width", message.maxWidth);
       break;
     case "snapshot":
       presentationStore.set(message.presentation);
@@ -75,7 +79,14 @@ export function applyHostMessage(message: HostToWebviewMessage): void {
       // Validate correlation first: stale or duplicated replies must not touch a draft.
       const claim = claimQueuedPromptRecoveryResult(message);
       if (claim.kind === "ignored") break;
-      if (claim.merge) mergeRecoveredDraftContent(claim.sessionId, claim.merge);
+      let applied = claim.applied;
+      try {
+        if (claim.merge) mergeRecoveredDraftContent(claim.sessionId, claim.merge);
+      } catch (error) {
+        applied = false;
+        showToast("error", `Pending messages were preserved: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      postToHost({ type: "acknowledgeQueuedPromptRecovery", sessionId: claim.sessionId, requestId: message.requestId, applied });
       showToast(claim.feedback.level, [claim.feedback.headline, ...claim.feedback.details].join(" "));
       if (claim.focus && get(presentationStore).displayedSession?.id === claim.sessionId) {
         composerFocusTick.update((value) => value + 1);

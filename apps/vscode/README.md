@@ -48,7 +48,7 @@ The microphone belongs to your browser; API requests originate on the extension 
 FrostPi keeps Pi's functional workflows available from the GUI:
 
 - Stream ordered reasoning, tool activity, command output, errors, and final responses.
-- Save unsent prompt text per chat as you type; press **↑** in an empty input or use **Recover last draft** to recover its last text. Temporary chats stay memory-only; image attachments are not restored after restarting the editor.
+- Save prompt drafts and image attachments locally per chat; press **↑** in an empty input or use **Recover last draft** to recover its last text. Temporary chats stay memory-only. Stopping a response keeps pending messages paused until you choose to send or remove them.
 - Paste PNG, JPEG, or WebP images directly into prompts.
 - Inspect the image Pi received in a tool card’s **Images** tab; multiple images load one at a time.
 - File references from editor menus or `@` completion appear as tags in the input and sent messages. Hover for the full path, click the filename to edit it, or use × to remove it. The prompt keeps the complete path and line range without inserting file contents; ordinary backticked code stays plain.
@@ -227,6 +227,7 @@ Proxy usernames and passwords are stored in VS Code SecretStorage instead of `se
 - `frostpi.composer.streamingBehavior`
 - `frostpi.conversation.collapseTurnTrace`
 - `frostpi.conversation.collapseRunningTurnTrace`
+- `frostpi.conversation.maxWidth`
 - `frostpi.composer.fileMentions.respectSearchExclude`
 - `frostpi.composer.fileMentions.respectIgnoreFiles`
 - `frostpi.composer.fileMentions.followSymlinks`

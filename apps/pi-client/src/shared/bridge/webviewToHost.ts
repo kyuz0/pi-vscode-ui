@@ -73,6 +73,7 @@ const payloadSchema = z.discriminatedUnion("type", [
     // The same text limit as sendPrompt; checkpointing must accept every supported prompt.
     text: z.string().max(2_000_000),
     seedId: z.string().min(1).max(128).optional(),
+    images: z.array(imageSchema).optional(),
   }),
   ...usageActionSchemas,
   z.object({ type: z.literal("requestVoiceInput"), audio: z.object({ data: z.string().min(1).regex(/^[A-Za-z0-9+/]+={0,2}$/), mimeType: z.enum(VOICE_MIME_TYPES) }), sessionId: z.string().min(1), requestId: z.string().min(1), revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER) }),
@@ -140,6 +141,7 @@ const payloadSchema = z.discriminatedUnion("type", [
     action: z.discriminatedUnion("kind", [
       z.object({ kind: z.literal("startEdit") }),
       z.object({ kind: z.literal("cancelEdit") }),
+      z.object({ kind: z.literal("editDraft"), text: z.string().max(100_000) }),
       z.object({ kind: z.literal("edit"), text: z.string().max(100_000) }),
       z.object({ kind: z.literal("move"), direction: z.enum(["up", "down"]) }),
       z.object({ kind: z.literal("steer") }),
@@ -153,6 +155,7 @@ const payloadSchema = z.discriminatedUnion("type", [
     draftImageCount: z.number().int().min(0).max(12),
   }),
   z.object({ type: z.literal("abort"), sessionId: z.string().min(1).max(128) }),
+  z.object({ type: z.literal("acknowledgeQueuedPromptRecovery"), sessionId: z.string().min(1).max(128), requestId: z.string().min(1).max(128), applied: z.boolean() }),
   z.object({ type: z.literal("cancelFork"), sessionId: z.string().min(1).max(128) }),
   z.object({
     type: z.literal("branchHere"),

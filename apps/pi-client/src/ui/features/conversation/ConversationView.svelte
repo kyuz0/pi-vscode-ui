@@ -162,6 +162,7 @@
           {recoveryAction.busy ? "Restoring…" : "Restore all"}
         </button>
       </div>
+      {#if queuedPrompts.some(({ item }) => item.paused)}<p class="pending-reason">Pending messages are paused. Send them when you are ready.</p>{/if}
       {#if recoveryAction.disabledReason}<p class="pending-reason">{recoveryAction.disabledReason}</p>{/if}
       <ol class="pending-list">
         {#each queuedPrompts as { item: prompt, delivery } (prompt.id)}
@@ -170,11 +171,14 @@
             {#if prompt.editing}
               <form class="pending-edit" onsubmit={(event) => {
                 event.preventDefault();
-                updatePrompt(prompt, { kind: "edit", text: editDrafts[prompt.id] ?? prompt.text });
+                updatePrompt(prompt, { kind: "edit", text: editDrafts[prompt.id] ?? prompt.editText ?? prompt.text });
               }}>
                 <textarea aria-label="Edit queued message" rows="2" use:focusEdit
-                  value={editDrafts[prompt.id] ?? prompt.text}
-                  oninput={(event) => { editDrafts[prompt.id] = event.currentTarget.value; }}
+                  value={editDrafts[prompt.id] ?? prompt.editText ?? prompt.text}
+                  oninput={(event) => {
+                    editDrafts[prompt.id] = event.currentTarget.value;
+                    updatePrompt(prompt, { kind: "editDraft", text: event.currentTarget.value });
+                  }}
                   onkeydown={(event) => {
                     if (event.key === "Escape") {
                       event.preventDefault();
@@ -190,7 +194,7 @@
               </form>
             {:else}
               <div class="pending-message">
-                {#if !prompt.editable || index === 0}<span class="queued-badge">{prompt.editable ? "Next" : delivery}</span>{/if}
+                {#if prompt.paused || !prompt.editable || index === 0}<span class="queued-badge">{prompt.paused ? "Paused" : prompt.editable ? "Next" : delivery}</span>{/if}
                 <div class="queued-text" title={prompt.text}>{prompt.text}</div>
                 {#if prompt.images.length}
                   <span class="queued-images">{prompt.images.length} image{prompt.images.length === 1 ? "" : "s"}</span>
@@ -205,7 +209,7 @@
                     <span class="codicon codicon-zap" aria-hidden="true"></span>
                   </button>
                   <button type="button" aria-label="Edit queued message" title="Edit queued message" disabled={controlsDisabled}
-                    onclick={() => { editDrafts[prompt.id] = prompt.text; updatePrompt(prompt, { kind: "startEdit" }); }}>
+                    onclick={() => { editDrafts[prompt.id] = prompt.editText ?? prompt.text; updatePrompt(prompt, { kind: "startEdit" }); }}>
                     <span class="codicon codicon-edit" aria-hidden="true"></span>
                   </button>
                   <button type="button" aria-label="Move up" title="Move up" disabled={controlsDisabled || index === 0}

@@ -151,7 +151,7 @@ describe("QueuedPromptRecovery", () => {
       content: { text: "same" }, warnings: ["request-failed"],
     });
     expect(outcome.content.images).toEqual([expect.objectContaining({ data: png.data, mimeType: "image/png" })]);
-    expect(outcome.content.images[0]?.id).not.toBe(inputImage.id);
+    expect(outcome.content.images[0]?.id).toBe(inputImage.id);
     expect(backend.steering.map((p) => p.label)).toEqual(["third"]);
     expect(backend.followUp.map((p) => p.text)).toEqual(["untouched"]);
   });
@@ -169,13 +169,15 @@ describe("QueuedPromptRecovery", () => {
     expect(conversation.read().queuedSteers).toEqual([]);
   });
 
-  it("reports dropped OMP images instead of guessing from the local cached attachment", async () => {
+  it("preserves the original cached attachment when OMP cannot return its image bytes", async () => {
     const { recovery, conversation, backend } = setup("oh-my-pi");
     conversation.enqueueSteer("image", [inputImage], 2);
     backend.steering.push({ text: "image", imagesDropped: true });
     const outcome = await recovery.recoverAll();
-    expect(outcome.content).toEqual({ text: "image", images: [] });
-    expect(outcome.warnings).toEqual(["images-dropped"]);
+    expect(outcome.content).toEqual({ text: "image", images: [expect.objectContaining({
+      id: inputImage.id, name: inputImage.name, data: inputImage.data, mimeType: inputImage.mimeType,
+    })] });
+    expect(outcome.warnings).toEqual([]);
     expect(backend.steering).toEqual([]);
   });
 

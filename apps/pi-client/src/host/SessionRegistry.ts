@@ -90,6 +90,11 @@ export class SessionRegistry {
   readonly #host: ClientHost;
   readonly #runtimes = new Map<string, SessionRuntime>();
   readonly #records = new Map<string, PersistedSessionRecord>();
+  readonly #pendingPromptViews = new WeakMap<SessionRuntime, {
+    queuedSteers: SessionViewModel["queuedSteers"];
+    queuedFollowUps: SessionViewModel["queuedFollowUps"];
+    unconfirmed: readonly unknown[];
+  }>();
   readonly #persistence: SessionPersistence;
   readonly #logger: RuntimeLogger;
   readonly #changeEmitter: HostEventEmitter<void>;
@@ -150,6 +155,7 @@ export class SessionRegistry {
     this.onDidToast = this.#toastEmitter.event;
     this.onDidSetComposerText = this.#setComposerTextEmitter.event;
     const stored = this.#persistence.load();
+    for (const message of this.#persistence.loadErrors) this.#host.window.showError(message);
     for (const record of stored.sessions) this.#restoreRecord(record);
     this.#activeSessionId = stored.activeSessionId && this.#runtimes.has(stored.activeSessionId)
       ? stored.activeSessionId
@@ -545,7 +551,7 @@ export class SessionRegistry {
     for (const runtime of this.#runtimes.values()) runtime.refreshConfigurationState(forceRestartRequired);
   }
 
-  async sendPrompt(sessionId: string, text: string, images: WebviewImageInput[], streamingBehavior?: StreamingBehavior): Promise<void> {
+  async sendPrompt(sessionId: string, text: string, images: WebviewImageInput[], streamingBehavior?: StreamingBehavior, sourceRequestId?: string): Promise<void> {
     this.#assertSessionOutsideFork(sessionId);
     if (!text.trim() && images.length === 0) return;
     const runtime = this.#requireRuntime(sessionId);
@@ -576,12 +582,18 @@ export class SessionRegistry {
           return;
       }
     }
-    await runtime.sendPrompt(text, images, streamingBehavior);
+    await runtime.sendPrompt(text, images, streamingBehavior, sourceRequestId);
+    await this.#persistenceQueue;
     runtime.clearComposerSeed();
     if (this.#temporarySessionIds.delete(sessionId)) {
       this.#retainedProvisionalSessionIds.delete(sessionId);
       await this.#persist();
     }
+  }
+
+  recoverUnconfirmedSubmission(sessionId: string, sourceRequestId: string, text: string, images: WebviewImageInput[]): PromiseLike<void> {
+    this.#requireRuntime(sessionId).recoverUnconfirmedSubmission(sourceRequestId, text, images);
+    return this.#persistenceQueue;
   }
 
   /**
@@ -623,13 +635,20 @@ export class SessionRegistry {
 
   async updateQueuedPrompt(sessionId: string, promptId: string, action: QueuedPromptAction): Promise<void> {
     this.#assertSessionOutsideFork(sessionId);
-    await this.#requireRuntime(sessionId).updateQueuedPrompt(promptId, action);
+    const runtime = this.#requireRuntime(sessionId);
+    if (action.kind === "steer") await this.#ensureRunning(runtime);
+    await runtime.updateQueuedPrompt(promptId, action);
+    await this.#persistenceQueue;
   }
 
-  async restoreQueuedPrompts(sessionId: string) {
+  async restoreQueuedPrompts(sessionId: string, requestId?: string) {
     this.#assertSessionOutsideFork(sessionId);
     // A recovery request must not start/restart a process with an empty queue.
-    return this.#requireRuntime(sessionId).restoreQueuedPrompts();
+    return this.#requireRuntime(sessionId).restoreQueuedPrompts(requestId);
+  }
+
+  finishQueuedPromptRecovery(sessionId: string, requestId: string, applied: boolean): void {
+    this.#runtimes.get(sessionId)?.finishQueuedPromptRecovery(requestId, applied);
   }
 
   async abort(sessionId = this.#requireActiveId()): Promise<void> {
@@ -1068,7 +1087,7 @@ export class SessionRegistry {
   }
 
   #createRuntime(record: PersistedSessionRecord, customArguments?: readonly string[]): SessionRuntime {
-    return new SessionRuntime(
+    const runtime = new SessionRuntime(
       record.id,
       record.cwd,
       record.title,
@@ -1091,6 +1110,9 @@ export class SessionRegistry {
       record.ephemeral === true,
       customArguments,
     );
+    if (record.pendingPrompts?.length) runtime.restorePendingPrompts(record.pendingPrompts);
+    this.#pendingPromptViews.set(runtime, { ...runtime.view, unconfirmed: runtime.unconfirmedPrompts });
+    return runtime;
   }
 
   async #startRuntime(
@@ -1109,7 +1131,7 @@ export class SessionRegistry {
     const job = this.#startQueue.catch(() => undefined).then(async () => {
       if (this.#disposed || this.#runtimes.get(runtime.id) !== runtime) return;
       try {
-        await runtime.start(sessionFile, inheritedModel);
+        await runtime.start(sessionFile, inheritedModel, this.#records.get(runtime.id)?.hasSavedConversation);
         if (sessionFile) void this.#queueHistory(runtime, false).catch(() => undefined);
       } catch (error) {
         if (this.#runtimes.get(runtime.id) !== runtime) return;
@@ -1266,6 +1288,15 @@ export class SessionRegistry {
     if (this.#disposed) return;
     const view = runtime.view;
     const previous = this.#records.get(runtime.id);
+    const pendingBefore = this.#pendingPromptViews.get(runtime);
+    const unconfirmed = runtime.unconfirmedPrompts;
+    const pendingChanged = !pendingBefore || pendingBefore.queuedSteers.length !== view.queuedSteers.length
+      || pendingBefore.queuedSteers.some((prompt, index) => prompt !== view.queuedSteers[index])
+      || pendingBefore.queuedFollowUps.length !== view.queuedFollowUps.length
+      || pendingBefore.queuedFollowUps.some((prompt, index) => prompt !== view.queuedFollowUps[index])
+      || pendingBefore.unconfirmed.length !== unconfirmed.length
+      || pendingBefore.unconfirmed.some((prompt, index) => prompt !== unconfirmed[index]);
+    this.#pendingPromptViews.set(runtime, { ...view, unconfirmed });
     const previousStatus = this.#lastStatuses.get(runtime.id);
     this.#lastStatuses.set(runtime.id, view.status);
     const previousPendingUiCount = this.#lastPendingUiCounts.get(runtime.id) ?? 0;
@@ -1281,6 +1312,7 @@ export class SessionRegistry {
     }
     const metadataChanged = Boolean(previous && (
       previous.title !== view.title ||
+      (runtime.hasSavedConversation !== undefined && previous.hasSavedConversation !== runtime.hasSavedConversation) ||
       (view.sessionFile !== undefined && previous.sessionFile !== view.sessionFile) ||
       previous.cwd !== view.cwd
     ));
@@ -1288,7 +1320,7 @@ export class SessionRegistry {
       previousStatus && ["starting", "running", "stopping"].includes(previousStatus)
       && ["ready", "failed", "stopped"].includes(view.status),
     );
-    if (previous && (metadataChanged || runSettled)) {
+    if (previous && (metadataChanged || runSettled || pendingChanged)) {
       const sessionFile = view.sessionFile ?? previous.sessionFile;
       this.#records.set(runtime.id, {
         id: runtime.id,
@@ -1296,6 +1328,11 @@ export class SessionRegistry {
         cwd: view.cwd,
         ...(previous.ephemeral ? { ephemeral: true } : {}),
         ...(sessionFile && !previous.ephemeral ? { sessionFile } : {}),
+        ...(runtime.hasSavedConversation !== undefined ? { hasSavedConversation: runtime.hasSavedConversation }
+          : previous.hasSavedConversation !== undefined ? { hasSavedConversation: previous.hasSavedConversation } : {}),
+        ...((view.queuedSteers.length || view.queuedFollowUps.length || unconfirmed.length) ? {
+          pendingPrompts: structuredClone(runtime.pendingPromptsForPersistence()),
+        } : {}),
         updatedAt: Date.now(),
       });
       void this.#persist();
@@ -1339,17 +1376,22 @@ export class SessionRegistry {
   #persist(): PromiseLike<void> {
     this.#assertOpen();
     const sessions = [...this.#records.values()]
-      .filter((record) => !record.ephemeral && (!this.#temporarySessionIds.has(record.id) || this.#draftSessionIds.has(record.id)))
+      .filter((record) => !record.ephemeral && (!this.#temporarySessionIds.has(record.id) || this.#draftSessionIds.has(record.id) || record.pendingPrompts?.length))
       .map((record) => ({ ...record, ...(this.#draftSessionIds.has(record.id) ? { hasComposerDraft: true } : {}) }));
     const activeRecord = this.#activeSessionId ? this.#records.get(this.#activeSessionId) : undefined;
     const activeSessionId = this.#activeSessionId && !activeRecord?.ephemeral
-      && (!this.#temporarySessionIds.has(this.#activeSessionId) || this.#draftSessionIds.has(this.#activeSessionId))
+      && (!this.#temporarySessionIds.has(this.#activeSessionId) || this.#draftSessionIds.has(this.#activeSessionId) || activeRecord?.pendingPrompts?.length)
       ? this.#activeSessionId
       : null;
     const job = this.#persistenceQueue.catch(() => undefined).then(() => this.#persistence.save(activeSessionId, sessions));
     this.#persistenceQueue = job;
     // Runtime-change saves can be fire-and-forget; retain rejection for callers without an unhandled promise.
-    void job.catch((error: unknown) => this.#logger.error("Failed to persist session metadata", error));
+    void job.catch((error: unknown) => {
+      this.#logger.error("Failed to persist session metadata", error);
+      if (sessions.some((record) => record.pendingPrompts?.length)) {
+        this.#host.window.showError("Could not save pending prompts. They remain available in this window; copy them before closing it.");
+      }
+    });
     return job;
   }
 
@@ -1492,7 +1534,7 @@ async function confirmStop(host: ClientHost, runtime: SessionRuntime): Promise<b
   const view = runtime.view;
   if (!view.isStreaming && view.pendingExtensionUi.length === 0) return true;
   const choice = await host.window.showWarningDialog(
-    "Stopping this session's Pi process will stop its active response, tools, and pending extension UI requests. Any queued messages will be discarded. The session and its saved Pi history are kept.",
+    "Stopping this session's Pi process will stop its active response, tools, and pending extension UI requests. Queued messages and their attachments are kept paused. The session, unsent draft and saved Pi history are kept.",
     ["Stop Pi process"],
   );
   return choice === "Stop Pi process";

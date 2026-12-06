@@ -24,6 +24,61 @@ const { SessionRuntime } = await import("../../src/core/sessions/SessionRuntime.
 describe("Pi session startup and conversation history", () => {
   const runtimes: InstanceType<typeof SessionRuntime>[] = [];
 
+  it("loads a new chat before Pi has flushed its session file, including after a known-empty restore", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "frostpi-new-history-"));
+    const runtime = new SessionRuntime("new-history", dir, "New session", () => runtimeConfiguration(streamingFixture),
+      noProxyCredentials(), { error: vi.fn(), info: vi.fn() }, { onChange: vi.fn(), onEditorText: vi.fn() }, host);
+    runtimes.push(runtime);
+    await runtime.start();
+    expect(runtime.hasSavedConversation).toBe(false);
+    const file = runtime.sessionFile;
+    expect(file).toBeDefined();
+    await expect(access(file!)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(runtime.loadHistory()).resolves.toBeUndefined();
+    expect(runtime.view.historyStatus).toBe("loaded");
+    expect(conversationTurns(runtime.view)).toEqual([]);
+    await runtime.stop();
+    await runtime.start(file, undefined, false);
+    await expect(runtime.loadHistory()).resolves.toBeUndefined();
+    expect(runtime.view.historyStatus).toBe("loaded");
+  });
+
+  it("preserves a visible conversation and its missing-file error even when forced RPC history would be empty", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "frostpi-missing-saved-history-"));
+    const runtime = new SessionRuntime("saved-history", dir, "Saved conversation", () => runtimeConfiguration(streamingFixture),
+      noProxyCredentials(), { error: vi.fn(), info: vi.fn() }, { onChange: vi.fn(), onEditorText: vi.fn() }, host);
+    runtimes.push(runtime);
+    await runtime.start();
+    await runtime.sendPrompt("Keep this conversation", []);
+    await waitFor(() => !runtime.view.isStreaming && runtime.hasSavedConversation === true
+      && conversationTurns(runtime.view).every((turn) => turn.userMessage?.sourceEntryId !== undefined));
+    const turns = structuredClone(conversationTurns(runtime.view));
+    const entries = vi.spyOn(PiRpcApi.prototype, "getEntries").mockResolvedValue({ entries: [], leafId: null });
+    for (const force of [false, true]) {
+      await expect(runtime.loadHistory(force)).rejects.toMatchObject({ code: "ENOENT" });
+      expect(runtime.view.historyStatus).toBe("failed");
+      expect(conversationTurns(runtime.view)).toEqual(turns);
+    }
+    expect(entries).not.toHaveBeenCalled();
+  });
+
+  it("retains missing legacy-history and new-chat RPC diagnostics instead of reporting a blank success", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "frostpi-history-errors-"));
+    const runtime = new SessionRuntime("history-errors", dir, "History errors", () => runtimeConfiguration(streamingFixture),
+      noProxyCredentials(), { error: vi.fn(), info: vi.fn() }, { onChange: vi.fn(), onEditorText: vi.fn() }, host);
+    runtimes.push(runtime);
+    await runtime.start(join(dir, "missing-legacy.jsonl"));
+    await expect(runtime.loadHistory()).rejects.toMatchObject({ code: "ENOENT" });
+    await runtime.stop();
+    await runtime.start();
+    vi.spyOn(PiRpcApi.prototype, "getEntries").mockRejectedValue(new Error("History RPC disconnected"));
+    await expect(runtime.loadHistory()).rejects.toThrow("History RPC disconnected");
+    expect(runtime.view.historyStatus).toBe("failed");
+    expect(runtime.view.conversationItems).toContainEqual(expect.objectContaining({
+      type: "notice", text: "Unable to load conversation history: History RPC disconnected",
+    }));
+  });
+
   it("projects a Pi 0.84 stream through the child-process path and persisted takeover", async () => {
     const dir = await mkdtemp(join(tmpdir(), "frostpi-stream-084-"));
     const runtime = new SessionRuntime(
@@ -251,7 +306,11 @@ describe("Pi session startup and conversation history", () => {
   });
 
   afterEach(async () => {
-    await Promise.all(runtimes.splice(0).map((runtime) => runtime.dispose()));
+    try {
+      await Promise.all(runtimes.splice(0).map((runtime) => runtime.dispose()));
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 
   it("launches temporary sessions with --no-session only", async () => {
@@ -634,12 +693,13 @@ process.on("SIGTERM", () => process.exit(0));
     expect(conversationTurns(runtime.view)[0]?.userMessage?.blocks).toEqual([{ type: "text", text: "/inspect src" }]);
   });
 
-  it("parks explicit steering and follow-up prompts while streaming and clears them on abort", async () => {
+  it("preserves steering and follow-up prompts paused when Stop settles before its RPC acknowledgement", async () => {
     const dir = await mkdtemp(join(tmpdir(), "frostpi-runtime-followup-"));
     const fakePi = join(dir, "fake-pi.cjs");
     await writeFile(fakePi, String.raw`#!/usr/bin/env node
 let input = "";
 let streaming = false;
+const steering = [];
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", chunk => {
   input += chunk;
@@ -660,13 +720,18 @@ process.stdin.on("data", chunk => {
       if (!streaming) {
         streaming = true;
         process.stdout.write(JSON.stringify({ type: "agent_start" }) + "\n");
+        process.stdout.write(JSON.stringify({ type: "message_start", message: { role: "user", content: [{ type: "text", text: command.message }], timestamp: 1 } }) + "\n");
+      } else {
+        steering.push(command.message);
       }
       continue;
     } else if (command.type === "abort") {
       streaming = false;
+      process.stdout.write(JSON.stringify({ type: "agent_settled", aborted: true }) + "\n");
       process.stdout.write(JSON.stringify(base) + "\n");
-      process.stdout.write(JSON.stringify({ type: "agent_settled" }) + "\n");
       continue;
+    } else if (command.type === "clear_queue") {
+      base.data = { steering: steering.splice(0), followUp: [] };
     }
     process.stdout.write(JSON.stringify(base) + "\n");
   }
@@ -698,7 +763,13 @@ process.on("SIGTERM", () => process.exit(0));
 
     await runtime.abort();
     expect(runtime.view.queuedSteers).toEqual([]);
-    expect(runtime.view.queuedFollowUps).toEqual([]);
+    expect(runtime.view.queuedFollowUps.map((prompt) => ({ text: prompt.text, paused: prompt.paused }))).toEqual([
+      { text: "redirect now", paused: true }, { text: "queued later", paused: true },
+    ]);
+    await runtime.stop();
+    expect(runtime.view.queuedFollowUps.map((prompt) => prompt.text)).toEqual(["redirect now", "queued later"]);
+    await runtime.start();
+    expect(runtime.view.queuedFollowUps.map((prompt) => prompt.text)).toEqual(["redirect now", "queued later"]);
   });
 
   it("keeps a turn that starts while the previous settle is being refreshed running", async () => {
@@ -809,6 +880,7 @@ process.on("SIGTERM", () => process.exit(0));
       expect(runtime.view.queuedFollowUps.map(prompt => prompt.text)).toEqual(["editable follow-up"]);
       expect(prompts).toHaveBeenCalledTimes(2);
       await releaseAndObserve(second);
+      await vi.waitFor(() => expect(prompts).toHaveBeenCalledTimes(pendingMessageCount ? 2 : 3));
       expect(runtime.view.queuedFollowUps.map(prompt => prompt.text)).toEqual(pendingMessageCount ? ["editable follow-up"] : []);
       expect(prompts.mock.calls.map(([text]) => text)).toEqual(pendingMessageCount
         ? ["first turn", "stream-084"]

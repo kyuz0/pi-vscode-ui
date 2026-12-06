@@ -7,7 +7,7 @@ scope:
   - /apps/pi-client/src/shared/question-tool/**
   - /apps/pi-client/src/ui/features/extension-ui/**
   - /apps/pi-client/src/ui/features/question-tool/**
-updated: 2026-10-11
+updated: 2026-12-06
 ---
 
 # Pi Extension UI Contract

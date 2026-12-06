@@ -74,7 +74,7 @@ describe("bounded OMP runtime commands", () => {
     expect(fixture.completed).not.toHaveBeenCalled();
     expect(runtime.view.isStreaming).toBe(false);
     expect(runtime.view.queuedSteers).toEqual([]);
-    expect(runtime.view.queuedFollowUps).toEqual([]);
+    expect(runtime.view.queuedFollowUps).toEqual([expect.objectContaining({ text: "/skill:test dropped-before-agent", paused: true })]);
   });
 
   it("keeps other work running after a queued rejection and delivers skills Steer before Queue", async () => {
@@ -88,12 +88,12 @@ describe("bounded OMP runtime commands", () => {
     await runtime.sendPrompt("/skill:test fail-before-agent", [], "followUp");
     expect(runtime.view.isStreaming).toBe(true);
     expect(runtime.view.queuedSteers.map((prompt) => prompt.text)).toEqual(["/skill:test now"]);
-    expect(runtime.view.queuedFollowUps.map((prompt) => prompt.text)).toEqual(["/skill:test later"]);
+    expect(runtime.view.queuedFollowUps.map((prompt) => prompt.text)).toEqual(["/skill:test later", "/skill:test fail-before-agent"]);
     await writeFile(fixture.release, "release");
     await vi.waitFor(() => expect(runtime.view.isStreaming).toBe(false));
     await vi.waitFor(() => expect(turns(runtime.view).map((turn) => turn.userMessage?.sourceEntryId)).toEqual(["e1", "e3", "e5"]));
     expect(runtime.view.queuedSteers).toEqual([]);
-    expect(runtime.view.queuedFollowUps).toEqual([]);
+    expect(runtime.view.queuedFollowUps).toEqual([expect.objectContaining({ text: "/skill:test fail-before-agent", paused: true })]);
     expect(turns(runtime.view).map((turn) => turn.userMessage?.blocks)).toEqual([
       [{ type: "text", text: "hold" }],
       [{ type: "text", text: "/skill:test now" }],
@@ -101,6 +101,22 @@ describe("bounded OMP runtime commands", () => {
     ]);
     expect(turns(runtime.view).map((turn) => turn.status)).toEqual(["completed", "completed", "completed"]);
     expect(fixture.completed).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the original queued image when an OMP prompt result arrives after Stop", async () => {
+    const fixture = await createFixture();
+    const runtime = fixture.runtime();
+    await fixture.start(runtime);
+    await runtime.sendPrompt("hold", []);
+    await vi.waitFor(() => expect(runtime.view.isStreaming).toBe(true));
+    await runtime.sendPrompt("keep image", [{ id: "image", name: "image.png", mimeType: "image/png", data: "aGVsbG8=", size: 5 }], "steer");
+    const original = structuredClone(runtime.view.queuedSteers[0]);
+    await runtime.abort();
+    await vi.waitFor(() => expect(runtime.view.isStreaming).toBe(false));
+    expect(runtime.view.queuedFollowUps).toEqual([expect.objectContaining({
+      id: original?.id, text: "keep image", images: original?.images, paused: true,
+    })]);
+    expect(fixture.completed).not.toHaveBeenCalled();
   });
 });
 
@@ -171,6 +187,13 @@ process.stdin.on("data", chunk => {
       write(response);
       if (active) (command.streamingBehavior === "steer" ? steers : followUps).push(command);
       else { begin(command); if (command.message !== "hold") finish(); }
+      continue;
+    } else if (command.type === "abort") {
+      const cancelled = [...steers, ...followUps];
+      steers = []; followUps = []; active = null;
+      write(response);
+      for (const queued of cancelled) write({ type: "prompt_result", id: queued.id, agentInvoked: false, status: "aborted", sessionSettled: true });
+      write({ type: "session_settled" });
       continue;
     } else { response.success = false; response.error = "Unknown command: " + command.type; }
     write(response);

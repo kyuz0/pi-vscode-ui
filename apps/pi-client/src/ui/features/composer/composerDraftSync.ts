@@ -25,7 +25,8 @@ export function applyTextCheckpoint(sessionId: string, checkpoint: ComposerTextC
   const current = getDraft(sessionId);
   // A text-only checkpoint must never replace attachments or an equal/newer local edit.
   if (hasDraft(sessionId) && checkpoint.revision <= current.revision) return;
-  const next = { ...current, ...checkpoint };
+  const next = { ...current, ...checkpoint,
+    images: checkpoint.images !== undefined ? checkpoint.images.map(localImage) : current.images };
   delete next.transientSeed;
   replaceDraftLocally(sessionId, next);
 }
@@ -64,6 +65,8 @@ export function updateDraft(
   if (options.checkpointText !== false && get(clientCapabilities).persistentComposerText) postToHost({
     type: "checkpointComposerText", sessionId, revision: next.revision, text: next.text,
     ...(next.seedId ? { seedId: next.seedId } : {}),
+    ...(current.images.length !== next.images.length || current.images.some((image, index) => image !== next.images[index])
+      ? { images: next.images.map(({ id, name, mimeType, data, size }) => ({ id, name, mimeType, data, size })) } : {}),
   });
   return next;
 }

@@ -24,6 +24,8 @@ export class QueuedPromptRecovery {
   readonly #admissions = new Set<Promise<void>>();
   #recovering = false;
   #disposed = false;
+  #admissionsPaused = false;
+  #generation = 0;
 
   constructor(options: RecoveryOptions) {
     this.#options = options;
@@ -31,6 +33,7 @@ export class QueuedPromptRecovery {
 
   get view(): QueuedPromptRecoveryView {
     if (this.#disposed) return { state: "unavailable", reason: "session-unavailable" };
+    if (this.#admissionsPaused) return { state: "unavailable", reason: "stopping" };
     if (this.#recovering) return { state: "recovering" };
     const reason = this.#unavailableReason();
     return reason ? { state: "unavailable", reason } : { state: "ready" };
@@ -38,23 +41,46 @@ export class QueuedPromptRecovery {
 
   admitQueuedPrompt(submit: () => Promise<void>): Promise<void> {
     this.#assertCurrent();
+    if (this.#admissionsPaused) throw new Error("Wait for Stop to finish. Your pending messages are being preserved.");
     if (this.#recovering) throw new Error("Wait for pending-message recovery before sending another queued message.");
     // Register before starting the RPC, including when submit throws synchronously.
     const admission = Promise.resolve().then(() => {
       this.#assertCurrent();
+      if (this.#admissionsPaused) throw new Error("Submission paused by Stop. The message remains in Pending.");
       return submit();
     });
     this.#admissions.add(admission);
     return admission.finally(() => this.#admissions.delete(admission));
   }
 
+  /** Freeze before any await, including submissions registered but not yet written to Pi. */
+  pauseAdmissions(): void {
+    this.#generation += 1;
+    this.#admissionsPaused = true;
+  }
+
+  async drainAdmissions(): Promise<void> {
+    await Promise.allSettled([...this.#admissions]);
+  }
+
+  resumeAdmissions(): void {
+    if (this.#disposed) return;
+    this.#admissionsPaused = false;
+  }
+
   async recoverAll(): Promise<QueuedPromptRecoveryOutcome> {
     this.#assertAvailable();
+    const generation = this.#generation;
+    const assertRecoveryCurrent = () => {
+      this.#assertCurrent();
+      if (generation !== this.#generation) throw new Error("Recovery was interrupted by Stop. Your messages remain in Pending.");
+    };
     if (this.#recovering) throw new Error("Pending-message recovery is already in progress.");
     this.#recovering = true;
     this.#options.onChange();
     try {
       await Promise.allSettled([...this.#admissions]);
+      assertRecoveryCurrent();
       this.#assertAvailable();
       const { queuedSteers, queuedFollowUps } = this.#options.conversation.read();
       const editable = queuedFollowUps.filter((prompt) => prompt.editable);
@@ -67,12 +93,15 @@ export class QueuedPromptRecovery {
         content: { text: "", images: [] }, recoveredCount: 0, notRemovedCount: 0, warnings: [],
       };
       const recoverEditable = (nativeTexts: string[] = []) => {
+        const current = this.#options.conversation.read().queuedFollowUps.filter((prompt) => prompt.editable);
+        const unchanged = editable.filter((prompt) => current.includes(prompt));
         outcome.content = {
-          text: [...nativeTexts, ...editable.map((prompt) => prompt.text)].filter(Boolean).join("\n\n"),
-          images: editable.flatMap((prompt) => prompt.images.map(projectedImageInput)),
+          text: [...nativeTexts, ...unchanged.map((prompt) => prompt.editText ?? prompt.text)].filter(Boolean).join("\n\n"),
+          images: unchanged.flatMap((prompt) => prompt.images.map(projectedImageInput)),
         };
-        outcome.recoveredCount = nativeTexts.length + editable.length;
-        if (editable.length > 0) this.#options.conversation.replaceEditableFollowUps([]);
+        outcome.recoveredCount = nativeTexts.length + unchanged.length;
+        outcome.notRemovedCount += editable.length - unchanged.length;
+        if (unchanged.length > 0) this.#options.conversation.replaceEditableFollowUps(current.filter((prompt) => !unchanged.includes(prompt)));
         return outcome;
       };
       if (candidates.length === 0) return recoverEditable();
@@ -82,11 +111,23 @@ export class QueuedPromptRecovery {
         try {
           cleared = await this.#options.api.clearQueue();
         } catch {
-          this.#assertCurrent();
+          assertRecoveryCurrent();
           throw new Error("Pi did not confirm queue recovery. Some input may already have been removed; do not retry automatically.");
         }
-        this.#assertCurrent();
-        for (const { prompt } of candidates) this.#options.conversation.removeQueuedPrompt(prompt.id);
+        assertRecoveryCurrent();
+        const returned = [...cleared.steering, ...cleared.followUp];
+        const counts = new Map<string, number>();
+        for (const text of returned) counts.set(text, (counts.get(text) ?? 0) + 1);
+        for (const { prompt } of candidates) {
+          const count = counts.get(prompt.text) ?? 0;
+          if (count > 0) {
+            this.#options.conversation.removeQueuedPrompt(prompt.id);
+            counts.set(prompt.text, count - 1);
+          } else {
+            this.#options.conversation.pauseQueuedPrompt(prompt.id);
+            outcome.notRemovedCount += 1;
+          }
+        }
         outcome.warnings.push("delivery-uncertain");
         return recoverEditable([...cleared.steering, ...cleared.followUp]);
       }
@@ -98,13 +139,13 @@ export class QueuedPromptRecovery {
         try {
           result = await this.#options.api.removeOmpQueuedMessage(prompt.text, queue);
         } catch {
-          this.#assertCurrent();
+          assertRecoveryCurrent();
           warnings.add("request-failed");
           // Preserve earlier confirmed removals; never retry a text-based mutation.
           outcome.notRemovedCount = candidates.length - outcome.recoveredCount;
           break;
         }
-        this.#assertCurrent();
+        assertRecoveryCurrent();
         if (!result.removed) {
           outcome.notRemovedCount += 1;
           warnings.add("not-removed");
@@ -113,17 +154,16 @@ export class QueuedPromptRecovery {
         this.#options.conversation.removeQueuedPrompt(prompt.id);
         texts.push(prompt.text);
         outcome.recoveredCount += 1;
-        if (result.imagesDropped || (prompt.images.length > 0 && !result.images?.length)) warnings.add("images-dropped");
+        if (result.imagesDropped && prompt.images.length === 0) warnings.add("images-dropped");
         try {
-          const images = this.#draftImages(result.images ?? []);
+          const images = prompt.images.length > 0 ? prompt.images.map(projectedImageInput) : this.#draftImages(result.images ?? []);
           if (images.length + outcome.content.images.length > this.#options.getAttachmentLimits().maxImages) {
-            warnings.add("images-dropped");
-          } else {
-            outcome.content.images.push(...images);
+            throw new Error("Recovered images exceed the Composer limit. Original pending messages are preserved; recover them individually.");
           }
-        } catch {
-          // Removal already happened. Return the text and an explicit partial result.
-          warnings.add("images-dropped");
+          outcome.content.images.push(...images);
+        } catch (error) {
+          // The Runtime retains originals until the client confirms a complete transfer.
+          throw new Error(`Could not restore all attachments. Original pending messages are preserved. ${error instanceof Error ? error.message : String(error)}`);
         }
       }
       outcome.content.text = texts.join("\n\n");

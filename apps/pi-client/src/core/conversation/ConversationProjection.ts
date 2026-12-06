@@ -85,6 +85,7 @@ export class ConversationProjection {
   readonly #assistantMessageAdapter = new PiAssistantMessageAdapter();
   #queuedSteers: QueuedPromptView[] = [];
   #queuedFollowUps: QueuedPromptView[] = [];
+  readonly #unconfirmedNativePrompts = new Map<string, QueuedPromptView>();
   #recoveringQueueContent = false;
   #activeTurnId: string | null = null;
   #persistedTurn: PersistedTurnState | null = null;
@@ -201,6 +202,20 @@ export class ConversationProjection {
     return undefined;
   }
 
+  pendingPromptForTurn(turnId: string): QueuedPromptView | undefined {
+    const message = this.#findTurn(turnId)?.userMessage;
+    if (!message) return undefined;
+    return {
+      id: `pending-${turnId}`, timestamp: message.timestamp,
+      text: message.blocks.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n"),
+      images: message.blocks.flatMap((block) => block.type === "images" ? block.images : []),
+    };
+  }
+
+  userPromptConfirmed(turnId: string): boolean {
+    return Boolean(this.#findTurn(turnId)?.userMessage?.sourceEntryId || this.#eligibleLiveTurnIdSet.has(turnId));
+  }
+
   appendUserPrompt(text: string, images: WebviewImageInput[], timestamp = Date.now()): string {
     const turn = this.#createUserTurn(text, images, timestamp);
     this.#store.appendItem(turn);
@@ -214,6 +229,22 @@ export class ConversationProjection {
     this.#queuedSteers = [...this.#queuedSteers, queuedPrompt(id, text, images, timestamp)];
     this.#markContentChanged();
     return id;
+  }
+
+  enqueuePreservedSteer(prompt: QueuedPromptView): string {
+    const native = { ...prompt, delivery: "steer" as const };
+    delete native.editable;
+    delete native.paused;
+    this.#queuedSteers = [...this.#queuedSteers, native];
+    this.#markContentChanged();
+    return native.id;
+  }
+
+  tagQueuedSubmission(id: string, sourceRequestId?: string): void {
+    if (!sourceRequestId) return;
+    this.#queuedSteers = this.#queuedSteers.map((prompt) => prompt.id === id ? { ...prompt, sourceRequestId } : prompt);
+    this.#queuedFollowUps = this.#queuedFollowUps.map((prompt) => prompt.id === id ? { ...prompt, sourceRequestId } : prompt);
+    this.#markContentChanged();
   }
 
   enqueueFollowUp(text: string, images: WebviewImageInput[], timestamp = Date.now(), editable = false): string {
@@ -241,6 +272,56 @@ export class ConversationProjection {
     this.#queuedSteers = [];
     this.#queuedFollowUps = [];
     this.#markContentChanged();
+  }
+
+  /** Preserve original identities and image bytes when the native owner is interrupted. */
+  pauseQueuedPrompts(): void {
+    const native = this.#queuedSteers.map((prompt) => ({ ...prompt, delivery: "steer" as const }));
+    const pending = [...this.#unconfirmedNativePrompts.values(), ...native, ...this.#queuedFollowUps];
+    this.#unconfirmedNativePrompts.clear();
+    if (pending.length === 0) return;
+    this.#recoveringQueueContent = true;
+    this.#queuedSteers = [];
+    this.#queuedFollowUps = pending.map((prompt) => ({
+      ...prompt, editable: true, paused: true,
+      ...(!prompt.editable ? { deliveryUncertain: true as const } : {}),
+    }));
+    this.#markContentChanged();
+  }
+
+  restorePendingPrompts(prompts: readonly QueuedPromptView[]): void {
+    if (prompts.length === 0) return;
+    this.#queuedFollowUps = structuredClone(prompts).map((prompt) => ({ ...prompt, editable: true, paused: true }));
+    this.#recoveringQueueContent = true;
+    this.#sequence = prompts.reduce((maximum, prompt) => {
+      const sequence = Number(prompt.id.split("-").at(-1));
+      return Number.isSafeInteger(sequence) ? Math.max(maximum, sequence) : maximum;
+    }, this.#sequence);
+    this.#markContentChanged();
+  }
+
+  hasQueuedPrompt(id: string): boolean {
+    return [...this.#queuedSteers, ...this.#queuedFollowUps].some((prompt) => prompt.id === id);
+  }
+
+  preserveQueuedPrompt(prompt: QueuedPromptView, index = 0): void {
+    if (this.hasQueuedPrompt(prompt.id)) return;
+    const pending = [...this.#queuedFollowUps];
+    pending.splice(index, 0, { ...prompt, editable: true, paused: true, deliveryUncertain: true });
+    this.#queuedFollowUps = pending;
+    this.#recoveringQueueContent = true;
+    this.#markContentChanged();
+  }
+
+  pauseQueuedPrompt(id: string): void {
+    const prompt = [...this.#queuedSteers, ...this.#queuedFollowUps].find((item) => item.id === id);
+    if (!prompt) return;
+    this.removeQueuedPrompt(id);
+    this.preserveQueuedPrompt(prompt, this.#queuedFollowUps.length);
+  }
+
+  get unconfirmedNativePrompts(): readonly QueuedPromptView[] {
+    return [...this.#unconfirmedNativePrompts.values()];
   }
 
   removeQueuedPrompt(id: string): boolean {
@@ -873,6 +954,7 @@ export class ConversationProjection {
   }
 
   #markLiveTurnEligible(turnId: string): void {
+    this.#unconfirmedNativePrompts.delete(turnId);
     if (this.#eligibleLiveTurnIdSet.has(turnId)) return;
     this.#eligibleLiveTurnIdSet.add(turnId);
     this.#eligibleLiveTurnIds.push(turnId);
@@ -893,6 +975,7 @@ export class ConversationProjection {
     const next = this.#takeNextQueuedPrompt();
     if (!next) return undefined;
     const turn = this.#createUserTurn(next.text, next.images, next.timestamp);
+    this.#unconfirmedNativePrompts.set(turn.id, next);
     this.#store.appendItem(turn);
     return turn;
   }
