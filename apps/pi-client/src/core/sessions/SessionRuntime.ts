@@ -417,6 +417,7 @@ export class SessionRuntime {
         prompts.splice(index, 1);
         break;
       case "steer":
+        if (prompt.editing) throw new Error("Finish editing this message before sending it.");
         this.#assertPromptDeliveryAvailable();
         if (this.#dispatchingQueuedPrompt) throw new Error("Wait for the current queued message to send.");
         await this.#deliverQueuedPrompt(prompt, this.view.isStreaming);
@@ -980,7 +981,7 @@ export class SessionRuntime {
       return;
     }
 
-    this.#historyLoading = this.#loadHistoryInternal(api, sessionFile, force).finally(() => {
+    this.#historyLoading = this.#loadHistoryInternal(api, sessionFile).finally(() => {
       this.#historyLoading = null;
     });
     return this.#historyLoading;
@@ -1238,7 +1239,7 @@ export class SessionRuntime {
     this.#notifyChange();
   }
 
-  async #loadHistoryInternal(api: PiRpcApi, sessionFile: string, force: boolean): Promise<void> {
+  async #loadHistoryInternal(api: PiRpcApi, sessionFile: string): Promise<void> {
     if (this.view.isStreaming) {
       this.#viewState.setHistoryStatus("deferred");
       this.#notifyChange();
@@ -1246,19 +1247,13 @@ export class SessionRuntime {
     }
 
     try {
-      const historyFile = await stat(sessionFile).catch((error: unknown) => {
+      await stat(sessionFile).catch((error: unknown) => {
         // Pi flushes a new session file only after its first conversation message.
         // Missing established or legacy history must retain its diagnostic and transcript.
         if (this.#hasSavedConversation === false && typeof error === "object" && error !== null
           && "code" in error && error.code === "ENOENT") return undefined;
         throw error;
       });
-      if (!force && historyFile && historyFile.size > MAX_AUTO_HISTORY_LOAD_BYTES) {
-        this.#viewState.setHistoryStatus("deferred");
-        this.#conversation.appendNotice("Conversation history is large and was not loaded automatically.", "info");
-        this.#notifyChange();
-        return;
-      }
       this.#viewState.setHistoryStatus("loading");
       this.#historyEventBuffer = [];
       this.#notifyChange();
@@ -1643,7 +1638,6 @@ export class SessionRuntime {
   }
 }
 
-const MAX_AUTO_HISTORY_LOAD_BYTES = 8 * 1024 * 1024;
 const NEW_SESSION_TITLE = "New session";
 const LIVE_STATS_REFRESH_INTERVAL_MS = 3_000;
 /** Short multi-delay idle checks after extension commands (aligned with pi-acp). */

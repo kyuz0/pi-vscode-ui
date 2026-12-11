@@ -364,7 +364,7 @@ describe("Pi session startup and conversation history", () => {
     }
   });
 
-  it("makes a resumed session ready before explicitly loading a large history", async () => {
+  it("automatically loads large history after readiness and reconciles concurrent deliveries", async () => {
     const dir = await mkdtemp(join(tmpdir(), "frostpi-runtime-"));
     const sessionFile = join(dir, "large.jsonl");
     await writeFile(sessionFile, Buffer.alloc(8 * 1024 * 1024 + 1));
@@ -449,13 +449,9 @@ process.on("SIGTERM", () => process.exit(0));
     expect(runtime.view.historyStatus).toBe("queued");
     expect(conversationTurns(runtime.view)).toHaveLength(0);
 
-    await runtime.loadHistory(false);
-    expect(runtime.view.historyStatus).toBe("deferred");
-    expect(conversationTurns(runtime.view)).toHaveLength(0);
-
+    const automaticLoad = runtime.loadHistory(false);
     const repeatedAutomaticLoad = runtime.loadHistory(false);
-    const explicitLoad = runtime.loadHistory(true);
-    await Promise.all([repeatedAutomaticLoad, explicitLoad]);
+    await Promise.all([automaticLoad, repeatedAutomaticLoad]);
     expect(runtime.view.historyStatus).toBe("loaded");
     expect(conversationTurns(runtime.view)).toHaveLength(1);
     expect(conversationTurns(runtime.view).flatMap((turn) => turn.items).filter((item) => item.type === "response")).toEqual([

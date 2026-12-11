@@ -636,7 +636,12 @@ export class SessionRegistry {
   async updateQueuedPrompt(sessionId: string, promptId: string, action: QueuedPromptAction): Promise<void> {
     this.#assertSessionOutsideFork(sessionId);
     const runtime = this.#requireRuntime(sessionId);
-    if (action.kind === "steer") await this.#ensureRunning(runtime);
+    if (action.kind === "steer") {
+      await this.#startJobs.get(runtime.id);
+      await this.#ensureRunning(runtime);
+      // A ready process can still be restoring its persisted conversation.
+      await this.#historyJobs.get(runtime.id)?.catch(() => undefined);
+    }
     await runtime.updateQueuedPrompt(promptId, action);
     await this.#persistenceQueue;
   }
