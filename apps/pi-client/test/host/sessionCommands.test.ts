@@ -1,9 +1,11 @@
 import { existsSync } from "node:fs";
-import { rm, writeFile } from "node:fs/promises";
+import { rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { PiRpcApi } from "@frostime/pi-rpc";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { SessionRuntime } from "../../src/core/sessions/SessionRuntime.js";
 import type { SessionNoticeView } from "../../src/shared/model/conversationModel.js";
 import type { SessionViewModel } from "../../src/shared/model/sessionViewModel.js";
 import { sessionCommandsHost, userPrompts } from "../fixtures/sessionCommandsHost.js";
@@ -324,18 +326,90 @@ describe("Host slash commands through the real Registry and child-process path",
       expect(userPrompts(view(sessionId))).toEqual(["first", "second", "hold"]);
     });
 
+    it.each([
+      { phase: "history", edit: false },
+      { phase: "history", edit: true },
+      { phase: "startup", edit: false },
+    ] as const)("keeps Send now behind $phase and preserves concurrent edits: $edit", async ({ phase, edit }) => {
+      const fixture = await host();
+      const { registry, view } = fixture;
+      const sessionId = await fixture.startSession();
+      await fixture.converse(sessionId, "Before restart");
+      await registry.sendPrompt(sessionId, "hold", []);
+      await fixture.waitFor(() => view(sessionId).isStreaming);
+      await registry.sendPrompt(sessionId, "Keep this queued prompt", [], "followUp");
+      await registry.stopSession(sessionId);
+      const prompt = view(sessionId).queuedFollowUps[0]!;
+      expect(prompt).toMatchObject({ text: "Keep this queued prompt", paused: true });
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => { release = resolve; });
+      let entered!: () => void;
+      const loading = new Promise<void>((resolve) => { entered = resolve; });
+      async function capture<T>(operation: () => Promise<T>): Promise<T> {
+        const value = await operation();
+        entered();
+        await released;
+        return value;
+      }
+      let restore: () => void;
+      if (phase === "history") {
+        const original = Object.getOwnPropertyDescriptor(PiRpcApi.prototype, "getEntries")?.value as PiRpcApi["getEntries"];
+        const probe = vi.spyOn(PiRpcApi.prototype, "getEntries").mockImplementation(function(this: PiRpcApi, ...args) {
+          return capture(() => original.apply(this, args));
+        });
+        restore = () => probe.mockRestore();
+      } else {
+        const original = Object.getOwnPropertyDescriptor(SessionRuntime.prototype, "start")?.value as SessionRuntime["start"];
+        const probe = vi.spyOn(SessionRuntime.prototype, "start").mockImplementation(function(this: SessionRuntime, ...args) {
+          return capture(() => original.apply(this, args));
+        });
+        restore = () => probe.mockRestore();
+      }
+      let delivery: Promise<void> | undefined;
+      let deliveryError: unknown;
+      const restart = registry.retrySession(sessionId);
+      try {
+        await loading;
+        expect(view(sessionId).status).toBe("ready");
+        if (phase === "history") expect(view(sessionId).historyStatus).toBe("loading");
+        delivery = registry.updateQueuedPrompt(sessionId, prompt.id, { kind: "steer" })
+          .catch((error: unknown) => { deliveryError = error; });
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        expect(view(sessionId).queuedFollowUps).toContainEqual(expect.objectContaining({ id: prompt.id, paused: true }));
+        expect(userPrompts(view(sessionId))).not.toContain("Keep this queued prompt");
+        if (edit) {
+          await registry.updateQueuedPrompt(sessionId, prompt.id, { kind: "startEdit" });
+          await registry.updateQueuedPrompt(sessionId, prompt.id, { kind: "editDraft", text: "Keep my new edit" });
+        }
+      } finally {
+        release();
+        await restart;
+        await delivery;
+        restore();
+      }
+      if (edit) {
+        expect(deliveryError).toMatchObject({ message: "Finish editing this message before sending it." });
+        expect(view(sessionId).queuedFollowUps).toContainEqual(expect.objectContaining({ id: prompt.id, editing: true, editText: "Keep my new edit" }));
+        expect(userPrompts(view(sessionId))).not.toContain("Keep this queued prompt");
+      } else {
+        expect(deliveryError).toBeUndefined();
+        await fixture.waitFor(() => userPrompts(view(sessionId)).includes("Keep this queued prompt") && !view(sessionId).isStreaming);
+        expect(userPrompts(view(sessionId)).filter((text) => text === "Keep this queued prompt")).toHaveLength(1);
+      }
+    }, 30_000);
+
     it("loads a large session's full history in the second process before forking", async () => {
       const fixture = await host();
       const { registry, view } = fixture;
       const sessionId = await fixture.startSession();
       await fixture.converse(sessionId, "first");
       await fixture.converse(sessionId, "second");
-      // Above 8 MiB the ordinary load defers; the Fork's own process must not stop there.
       for (let index = 0; index < 12; index += 1) await fixture.converse(sessionId, `bulk ${index}`);
-      // Reopened, the source defers its history too, until the user loads it.
+      expect((await stat(view(sessionId).sessionFile!)).size).toBeGreaterThan(8 * 1024 * 1024);
+      // Reopening restores the complete transcript without a manual history action.
       await registry.retrySession(sessionId);
-      await fixture.waitFor(() => view(sessionId).status === "ready" && view(sessionId).historyStatus === "deferred");
-      await registry.loadHistory(sessionId);
+      await fixture.waitFor(() => view(sessionId).status === "ready" && view(sessionId).historyStatus === "loaded");
+      expect(userPrompts(view(sessionId))).toEqual(["first", "second", ...Array.from({ length: 12 }, (_, index) => `bulk ${index}`)]);
       await registry.sendPrompt(sessionId, "hold", []);
       await fixture.waitFor(() => view(sessionId).isStreaming);
       const second = view(sessionId).conversationItems.flatMap((item) => item.type === "turn" && item.userMessage?.blocks.some((block) => block.type === "text" && block.text === "second") ? [item.userMessage.sourceEntryId] : [])[0]!;
