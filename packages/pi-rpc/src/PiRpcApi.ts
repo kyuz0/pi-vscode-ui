@@ -117,7 +117,9 @@ export class PiRpcApi {
   }
 
   compact(customInstructions?: string): Promise<unknown> {
-    return this.connection.request({ type: "compact", ...(customInstructions ? { customInstructions } : {}) }, 120_000);
+    // Pi replies after summarization. Timing out here recovers a still-running command
+    // as unsent input. Stop and process failure still reject the pending request.
+    return this.connection.request({ type: "compact", ...(customInstructions ? { customInstructions } : {}) }, null);
   }
 
   sendExtensionUiResponse(id: string, response: RpcExtensionUiResponse): Promise<void> {
