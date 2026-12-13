@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { HostToWebviewMessage, RestoreQueuedPromptsResult } from "../../src/shared/bridge/hostToWebview.js";
 import type { ComposerDraftImageView } from "../../src/shared/model/composerDraftModel.js";
@@ -131,6 +131,54 @@ describe("queued recovery through the real Host and child-process path", () => {
     expect(sidebar.messages.some((message) => message.type === "restoreQueuedPromptsResult")).toBe(false);
     expect(registry.sessionView(sessionId)?.isStreaming).toBe(true);
     expect(fixture.errors).toEqual([]);
+  });
+
+  it.each([false, true])("keeps a slow /compact out of Pending and preserves drafts (with queued input: %s)", async (withQueue) => {
+    const fixture = await queuedRecoveryHost("pi", (dir) => ["--recovery-compact-release", join(dir, "compact")]);
+    fixtures.push(fixture);
+    const { registry, sessionId, drafts } = fixture;
+    const surface = fixture.presentation();
+    surface.send({ type: "ready" });
+    if (withQueue) {
+      await registry.sendPrompt(sessionId, "active", []);
+      await registry.sendPrompt(sessionId, "still queued", [], "steer");
+    }
+    const queued = structuredClone(registry.sessionView(sessionId)?.queuedSteers);
+    const requestId = "slow-compact";
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      surface.send({ type: "sendPrompt", sessionId, requestId, text: "/compact", images: [], draftRevision: 1, streamingBehavior: "steer" });
+      await vi.waitFor(() => expect(registry.sessionView(sessionId)?.isCompacting).toBe(true));
+      surface.send({ type: "checkpointComposerText", sessionId, text: "next draft", revision: 3, images: [image] });
+      await vi.advanceTimersByTimeAsync(121_000);
+    } finally {
+      vi.useRealTimers();
+    }
+    await writeFile(join(fixture.directory, "compact"), "1");
+    await waitForRecovery(() => registry.sessionView(sessionId)?.isCompacting === false
+      && surface.messages.some((m) => m.type === "promptResult" && m.requestId === requestId));
+    await drafts.textDrafts?.flushConfirmed();
+    expect(registry.sessionView(sessionId)?.queuedFollowUps).toEqual([]);
+    expect(registry.sessionView(sessionId)?.queuedSteers).toEqual(queued);
+    expect(drafts.textDrafts?.get(sessionId)).toMatchObject({ text: "next draft", images: [image] });
+    expect(surface.messages).toContainEqual(expect.objectContaining({ type: "promptResult", requestId, ok: true }));
+  });
+
+  it("keeps custom compaction instructions recoverable if the child stops before replying", async () => {
+    const fixture = await queuedRecoveryHost("pi", (dir) => ["--recovery-compact-release", join(dir, "compact")]);
+    fixtures.push(fixture);
+    const { registry, sessionId, drafts } = fixture;
+    const surface = fixture.presentation();
+    surface.send({ type: "ready" });
+    const text = "/compact Keep the design constraints";
+    surface.send({ type: "sendPrompt", sessionId, requestId: "interrupted", text, images: [], draftRevision: 1, streamingBehavior: "steer" });
+    await waitForRecovery(() => registry.sessionView(sessionId)?.isCompacting === true);
+    surface.send({ type: "checkpointComposerText", sessionId, text: "next draft", revision: 3 });
+    await registry.stopSession(sessionId);
+    await waitForRecovery(() => surface.messages.some((m) => m.type === "promptResult" && m.requestId === "interrupted" && !m.ok));
+    await drafts.textDrafts?.flushConfirmed();
+    expect(registry.sessionView(sessionId)?.queuedFollowUps).toMatchObject([{ text, paused: true }]);
+    expect(drafts.textDrafts?.get(sessionId)?.text).toBe("next draft");
   });
 
   it("rejects recovery at the Runtime boundary during compaction, then recovers the unchanged queue", async () => {
