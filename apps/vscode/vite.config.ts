@@ -24,7 +24,13 @@ function copyMermaidVendor(): Plugin {
 
 export default defineConfig({
   base: "./",
-  plugins: [svelte(), copyMermaidVendor()],
+  plugins: [
+    // Keep Svelte's full scope hash with a compact prefix in the webview JS and CSS.
+    svelte({ compilerOptions: {
+      cssHash: ({ css, filename, hash }) => `s${hash(filename && filename !== "(unknown)" ? filename : css)}`,
+    } }),
+    copyMermaidVendor(),
+  ],
   resolve: {
     alias: [
       { find: "$shared", replacement: resolve(import.meta.dirname, "../pi-client/src/shared") },

@@ -2,15 +2,13 @@
   import type { PendingStandardExtensionUiView } from "$shared/model/extensionUiModel";
   import { postToHost } from "../../bridge/hostBridge";
   import IconButton from "../../primitives/IconButton.svelte";
+  import ExtensionUiPrompt from "./ExtensionUiPrompt.svelte";
 
   let { sessionId, request }: { sessionId: string; request: PendingStandardExtensionUiView } = $props();
   let value = $state("");
   let initializedRequestId = $state("");
   const canCancel = $derived(request.method !== "confirm");
-  const firstLine = $derived(request.title.split(/\r?\n/, 1)[0] ?? request.title);
   const question = $derived(request.questionSelect);
-  const title = $derived(question?.question ?? firstLine);
-  const detail = $derived(question?.details ?? request.title.slice(firstLine.length).replace(/^\r?\n/, ""));
   const options = $derived(request.options ?? []);
   const listedOptions = $derived(question ? options.slice(0, -1) : options);
   const custom = $derived(question ? options.at(-1) : undefined);
@@ -38,14 +36,18 @@
       <span class="codicon codicon-question" aria-hidden="true"></span>
       <div class="extension-ui-heading-copy">
         {#if question?.header}<span class="question-topic">{question.header}</span>{/if}
-        <strong class="extension-ui-title" id={`extension-ui-${request.id}`}>{title}</strong>
+        {#key request.id}
+          <div class="extension-ui-title">
+            <ExtensionUiPrompt id={`extension-ui-${request.id}`} text={question?.question ?? request.title} />
+          </div>
+        {/key}
       </div>
       {#if canCancel}
         <IconButton icon="close" label="Cancel" onclick={cancel} />
       {/if}
     </header>
     {#if request.deferredQuestionId}<p class="extension-ui-message">Answer when ready.</p>{/if}
-    {#if detail}<p class="extension-ui-message">{detail}</p>{/if}
+    {#if question?.details}<p class="extension-ui-message">{question.details}</p>{/if}
     {#if request.message}<p class="extension-ui-message">{request.message}</p>{/if}
     {#if request.method === "editor"}
       <textarea class="extension-editor" bind:value rows="7" aria-label={request.title}></textarea>

@@ -49,7 +49,7 @@ FrostPi aims to keep Pi's functional workflows available from the GUI: extension
 
 Conversation rendering supports ordered reasoning, tool activity, command output, errors, images, rich Markdown including Mermaid, compaction records, branch summaries, and extension-defined custom messages. Open a tool card’s **Images** tab to inspect the image Pi received; multiple images load one at a time.
 
-Messages queue by default while Pi is running. Use the pending list to edit or reorder them, or choose **Steer** to send one into the current run.
+While Pi is running, choose **Queue** to follow up after the current work or **Steer** to guide the active run. Use **Restore all** to bring pending input back to the composer for editing.
 
 <table>
   <tr>
@@ -166,9 +166,7 @@ Remote SSH, WSL, and Dev Container workspaces run FrostPi and Pi in the remote w
 
 Paste PNG, JPEG, or WebP images directly into the composer.
 
-File references inserted from the editor menu or `@` completion appear as tags in the input and sent messages. Hover for the full path, click the filename to edit it, or use × to remove it. FrostPi sends the complete path and selected line range, without inserting file contents. Ordinary backticked code stays plain.
-
-In VS Code, prompt drafts and image attachments are saved locally for each chat. When the input is empty, press **↑** or choose **Recover last draft** to bring back the last cleared or submitted text without sending it. Temporary chats stay memory-only. Stopping a response keeps pending messages paused until you choose to send or remove them.
+File references from the editor menu or `@` completion appear as editable tags in the input and file links in sent messages. Hover for the full path. In the input, click the filename to edit it or use × to remove it. Pi receives the complete path and line range without file contents; ordinary backticked code stays plain.
 
 Use `/` completion for Pi extension commands, prompt templates, skills, and FrostPi-local actions.
 
@@ -300,7 +298,7 @@ Close all sessions in a Project before removing it. Removing a Project does not 
   <sub>Demo projects and conversation: sessions keep running in the background when you switch projects.</sub>
 </p>
 
-Currently supports **Windows x64** and requires **Node.js 22.19+, Pi, and WebView2**. MSI builds install for all users and request administrator approval. See the [development guide](.dev/docs/development.md#product-local-work) to build and run from source, and [MSI signing setup](.dev/docs/release.md#msi-and-update-signing) for release builds. Ordinary source builds need no signing keys and leave network updates disabled.
+Currently supports **Windows x64** and requires **Node.js 22.19+, Pi, and WebView2**. FrostPi Desktop is distributed as an MSI that installs for all users and requests administrator approval. See the [development guide](.dev/docs/development.md#product-local-work) to build and run from source, and [MSI signing setup](.dev/docs/release.md#msi-and-update-signing) for release builds. Ordinary source builds need no signing keys and leave network updates disabled.
 
 ### Development
 

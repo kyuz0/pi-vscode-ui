@@ -821,7 +821,7 @@ process.on("SIGTERM", () => process.exit(0));
     expect(runtime.view).toMatchObject({ isStreaming: true, status: "running" });
   });
 
-  it.each([0, 1])("uses the latest settlement's pending count (%i) to deliver an editable follow-up", async (pendingMessageCount) => {
+  it.each([0, 1])("admits a native follow-up once before either settlement refresh (pending count %i)", async (pendingMessageCount) => {
     const dir = await mkdtemp(join(tmpdir(), "frostpi-followup-settle-"));
     const finishSecondTurn = join(dir, "finish-second-turn");
     const configuration = runtimeConfiguration(streamingFixture);
@@ -866,21 +866,19 @@ process.on("SIGTERM", () => process.exit(0));
       await vi.waitFor(() => expect(entries).toHaveBeenCalledTimes(1));
       await runtime.sendPrompt("stream-084", []);
       await vi.waitFor(() => expect(runtime.view.isStreaming).toBe(true));
-      await runtime.sendPrompt("editable follow-up", [], "followUp");
+      prompts.mockResolvedValueOnce(undefined);
+      await runtime.sendPrompt("native follow-up", [], "followUp");
+      expect(prompts).toHaveBeenLastCalledWith("native follow-up", { streamingBehavior: "followUp" });
       state.mockImplementationOnce(async () => ({ ...await getState(), pendingMessageCount }));
       await writeFile(finishSecondTurn, "");
       await vi.waitFor(() => expect(entries).toHaveBeenCalledTimes(2));
 
       // Both turns have settled. The first refresh saw an empty Pi queue before the second started.
       await releaseAndObserve(first);
-      expect(runtime.view.queuedFollowUps.map(prompt => prompt.text)).toEqual(["editable follow-up"]);
-      expect(prompts).toHaveBeenCalledTimes(2);
+      expect(runtime.view.queuedFollowUps.map(prompt => prompt.text)).toEqual(["native follow-up"]);
+      expect(prompts).toHaveBeenCalledTimes(3);
       await releaseAndObserve(second);
-      await vi.waitFor(() => expect(prompts).toHaveBeenCalledTimes(pendingMessageCount ? 2 : 3));
-      expect(runtime.view.queuedFollowUps.map(prompt => prompt.text)).toEqual(pendingMessageCount ? ["editable follow-up"] : []);
-      expect(prompts.mock.calls.map(([text]) => text)).toEqual(pendingMessageCount
-        ? ["first turn", "stream-084"]
-        : ["first turn", "stream-084", "editable follow-up"]);
+      expect(prompts.mock.calls.map(([text]) => text)).toEqual(["first turn", "stream-084", "native follow-up"]);
     } finally {
       first();
       second();
@@ -1086,7 +1084,7 @@ process.on("SIGTERM", () => process.exit(0));
   it("reconciles a complete retry lifecycle after settlement without duplicate completion", async () => {
     const dir = await mkdtemp(join(tmpdir(), "frostpi-retry-runtime-"));
     const configuration = runtimeConfiguration(streamingFixture);
-    const onAgentTurnCompleted = vi.fn();
+    const onAgentRunSettled = vi.fn();
     const runtime = new SessionRuntime(
       "retry-session",
       dir,
@@ -1094,14 +1092,14 @@ process.on("SIGTERM", () => process.exit(0));
       () => configuration,
       noProxyCredentials(),
       { error: vi.fn(), info: vi.fn() },
-      { onChange: vi.fn(), onEditorText: vi.fn(), onAgentTurnCompleted },
+      { onChange: vi.fn(), onEditorText: vi.fn(), onAgentRunSettled },
       host,
     );
     runtimes.push(runtime);
 
     await runtime.start();
     await runtime.sendPrompt("retry", []);
-    await waitFor(() => runtime.view.status === "ready" && onAgentTurnCompleted.mock.calls.length === 1);
+    await waitFor(() => runtime.view.status === "ready" && onAgentRunSettled.mock.calls.length === 1);
     await waitFor(() => conversationTurns(runtime.view)[0]?.userMessage?.sourceEntryId !== undefined);
 
     const projectedTurns = conversationTurns(runtime.view);
@@ -1113,7 +1111,7 @@ process.on("SIGTERM", () => process.exit(0));
         : ""
     ))).toEqual(["Partial response", "Transient provider error", "E2E response"]);
     expect(projectedTurns[0]?.items.filter((item) => item.type === "notice")).toHaveLength(1);
-    expect(onAgentTurnCompleted).toHaveBeenCalledTimes(1);
+    expect(onAgentRunSettled).toHaveBeenCalledExactlyOnceWith(runtime, "completed");
   });
 
   it("finalizes running tools when stopping or losing the Pi process", async () => {
@@ -1353,7 +1351,7 @@ process.on("SIGTERM", () => process.exit(0));
       () => configuration,
       noProxyCredentials(),
       { error: vi.fn(), info: vi.fn() },
-      { onChange: vi.fn(), onEditorText: vi.fn(), onAgentTurnCompleted: completed },
+      { onChange: vi.fn(), onEditorText: vi.fn(), onAgentRunSettled: completed },
       host,
     );
     runtimes.push(runtime);

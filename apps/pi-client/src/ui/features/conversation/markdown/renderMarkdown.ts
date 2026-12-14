@@ -9,7 +9,7 @@ import type StateInline from "markdown-it/lib/rules_inline/state_inline.mjs";
 
 import { parseFileHref, parseFileReference, type FileReference } from "../../../../shared/files/fileReferences.js";
 import { transcriptUrl } from "../../../../shared/files/transcriptUrl.js";
-import { findPromptReferences, promptReferenceLabel, type PromptReference } from "../../../../shared/files/promptReferences.js";
+import { matchPromptReferenceAt, promptReferenceLabel } from "../../../../shared/files/promptReferences.js";
 import { renderDiffHtml } from "../diffPresentation.js";
 
 const katexCache = new Map<string, string>();
@@ -293,18 +293,20 @@ function applyFileLinkPlugin(md: MarkdownIt): void {
 }
 
 function applyPromptReferencePlugin(md: MarkdownIt): void {
-  const references = new WeakMap<StateInline, Map<number, PromptReference>>();
   md.inline.ruler.before("backticks", "prompt_reference", (state, silent) => {
     const from = state.pos - 4;
     const environment = state.env as { promptReferences?: boolean };
-    if (!environment.promptReferences || state.src[state.pos] !== "`"
-      || !state.pending.endsWith("ref:") || state.src.slice(from, state.pos) !== "ref:") return false;
-    let matches = references.get(state);
-    if (!matches) {
-      matches = new Map(findPromptReferences(state.src).map(item => [item.from, item]));
-      references.set(state, matches);
+    if (
+      !environment.promptReferences
+      || state.src[state.pos] !== "`"
+      || !state.pending.endsWith("ref:")
+      || state.src.slice(from, state.pos) !== "ref:"
+    ) {
+      return false;
     }
-    const reference = matches.get(from);
+    const nextNewline = state.src.indexOf("\n", state.pos);
+    const lineEnd = nextNewline >= 0 && nextNewline < state.posMax ? nextNewline : state.posMax;
+    const reference = matchPromptReferenceAt(state.src, from, lineEnd);
     if (!reference) return false;
     if (!silent) {
       state.pending = state.pending.slice(0, -4);
@@ -317,10 +319,11 @@ function applyPromptReferencePlugin(md: MarkdownIt): void {
     return true;
   });
   md.renderer.rules.prompt_reference = (tokens, index) => {
-    const token = tokens[index]!, path = token.content;
+    const token = tokens[index]!;
+    const path = token.content;
     const { name, lines } = promptReferenceLabel(path);
     const metadata = token.meta as { inLink: boolean };
-    const reference = metadata.inLink ? null : parseFileReference(path);
+    const reference = metadata.inLink ? null : parseFileReference(path, { allowWhitespace: true });
     const label = `<span class="file-reference-name">${escapeHtml(name)}</span>`
       + (lines ? `<span class="file-reference-lines">${escapeHtml(lines)}</span>` : "");
     const display = reference

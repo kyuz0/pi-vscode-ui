@@ -192,8 +192,8 @@ async function selectProject(index) {
   await until(() => client.evaluate(`${rows}[${index}].getAttribute('aria-current')==='true'`), "Project selection");
 }
 async function newSession() {
-  await until(() => client.evaluate("Boolean(document.querySelector('.onboarding-actions .primary'))"), "empty Project New entry");
-  await client.evaluate("document.querySelector('.onboarding-actions .primary').click()");
+  await until(() => client.evaluate("Boolean(document.querySelector('.session-launcher .new-session'))"), "empty Project New entry");
+  await client.evaluate("document.querySelector('.session-launcher .new-session').click()");
   await until(() => client.evaluate("Boolean(document.querySelector('.cm-content'))"), "New session editor");
 }
 async function resumePicker() {
@@ -372,7 +372,7 @@ async function verifySettingsAndComposition() {
   await until(() => client.evaluate("!document.getElementById('setting-frostpi.notifications.experimental.enabled').disabled && document.querySelector('dialog .save').disabled"), "notification opt-in saved");
   assert.equal((await client.evaluate("window.frostpiDesktop.settings({type:'read'})")).values["frostpi.notifications.experimental.enabled"], true);
   const notificationDenied = await client.evaluate("window.__TAURI_INTERNALS__.invoke('plugin:notification|notify',{options:{title:'Must not display',body:'Renderer permission check'}}).then(()=>'',error=>String(error))");
-  assert.match(notificationDenied, /not allowed|denied/i, "Renderer must not send notifications directly through the plugin");
+  assert.match(notificationDenied, /not allowed|denied|(?:plugin|command)(?: notification| notify)? not found/i, "Renderer must not submit notifications through a plugin command");
   writeFileSync(join(directory, "native-notification-setting.png"), Buffer.from((await client.command("Page.captureScreenshot")).data, "base64"));
   await client.evaluate("document.getElementById('setting-frostpi.notifications.experimental.enabled').click()");
   await until(() => client.evaluate("!document.querySelector('dialog .save').disabled"), "disable notification draft");
@@ -445,6 +445,18 @@ async function verifyInstalledPi() {
   assert.deepEqual(JSON.parse(readFileSync(join(profile,"state.json"),"utf8")).workspaceState["frostpi.sessions.v1"].sessions, []);
   checks.push("installed Pi from desktop PATH: offline command, confirmation and ephemeral message; no model request");
 }
+async function verifySessionLamp(status) {
+  await until(() => client.evaluate(`Boolean(document.querySelector('#desktop-sessions .session-row.active .status-${status}')) && Boolean(document.querySelector('.session-heading .status-${status}'))`), `both Session lamps show ${status}`);
+  const lamps = await client.evaluate(`['#desktop-sessions .session-row.active .status-dot', '.session-heading .status-dot'].map(selector => {
+    const style = getComputedStyle(document.querySelector(selector));
+    return { color: style.backgroundColor, animation: style.animationName };
+  })`);
+  assert.deepEqual(lamps[0], lamps[1], 'sidebar and header share status color and animation');
+  assert.notEqual(lamps[0].color, 'rgba(0, 0, 0, 0)', 'status lamp has a visible fill');
+  assert.equal(lamps[0].animation, status === 'running' ? 'status-pulse' : 'none');
+  checks.push(`Session lamps agree for ${status} in ${await client.evaluate("document.documentElement.dataset.desktopTheme")} theme`);
+}
+
 async function verifySidebarSections() {
   const measure = () => client.evaluate(`(() => {
     const sidebar = document.querySelector('#desktop-projects');
@@ -734,12 +746,13 @@ try {
   assert.equal(read.values["desktop.theme"], "dark");
   assert.equal(await client.evaluate("window.frostpiDesktop.settings({type:'arbitraryFileRead',path:'invalid'}).then(()=>false,()=>true)"), true);
   checks.push("settings read and invalid-operation rejection");
-  await client.evaluate("document.querySelector('.onboarding-actions .primary')?.click()");
+  await client.evaluate("document.querySelector('.session-launcher .new-session')?.click()");
   await until(() => client.evaluate("Boolean(document.querySelector('.cm-content[aria-label=\"Message Pi\"]'))"), "composer ready");
   await send("desktop-smoke-prompt");
   await until(() => client.evaluate("document.querySelector('.conversation')?.textContent.includes('desktop-smoke-prompt') || document.querySelector('.conversation-frame')?.textContent.includes('desktop-smoke-prompt')"), "conversation round trip");
   await until(() => client.evaluate("document.querySelector('.conversation-frame')?.textContent.includes('E2E response') && !document.querySelector('[aria-label=\"Stop response\"]')"), "assistant response completes");
   checks.push("controlled Pi prompt crosses Rust/Node/shared UI");
+  await verifySessionLamp('ready');
   await verifySidebarSections();
   await send("mermaid");
   await until(() => client.evaluate("Boolean(document.querySelector('.mermaid-host svg'))"), "Mermaid vendor loads");
@@ -759,10 +772,12 @@ try {
   await until(() => client.evaluate("document.body.classList.contains('vscode-light')"), "live theme");
   await until(() => client.evaluate(`Math.abs(innerWidth * 1.2 - ${initialWidth * initialZoom}) <= 2`), "native WebView2 zoom scales viewport");
   checks.push("live settings/theme and measured native zoom");
+  await verifySessionLamp('ready');
   await client.evaluate("document.querySelector('[aria-label=\"Send to Pi\"]').click()");
   await until(() => client.evaluate("Boolean(document.querySelector('.cm-placeholder')) && !document.querySelector('[aria-label=\"Stop response\"]')"), "composed draft sends before renderer failure");
   await send("stream-084");
   await until(() => client.evaluate("Boolean(document.querySelector('[aria-label=\"Stop response\"]'))"), "active task before renderer failure");
+  await verifySessionLamp('running');
   await hideWindow();
   await closeAfterRendererFailure();
   const state = JSON.parse(readFileSync(join(profile, "state.json"), "utf8"));

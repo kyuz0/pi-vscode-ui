@@ -154,6 +154,41 @@ describe("pending message recovery entry", () => {
     expect(view.queryByLabelText("Queued prompts")).toBeNull();
   });
 
+  it("docks the compact pending panel above the composer with collapse, row expand, and ref-chip restore", async () => {
+    const refText = "Inspect ref:`docs/my file.md:10-20` carefully";
+    presentationStore.set(presentation("sidebar", session("session", {
+      queued: [queuedPrompt("steer", refText), queuedPrompt("queue", "second pending", [queuedImage])],
+    })));
+    const view = render(ClientApp, { props: { localComposerCommands: stubCommands } });
+
+    const docked = view.getByLabelText("Queued prompts");
+    const scroller = view.container.querySelector(".conversation")!;
+    expect(scroller.contains(docked)).toBe(false);
+    expect(view.container.querySelector(".conversation-frame")?.contains(docked)).toBe(true);
+
+    const toggle = view.getByRole("button", { name: /Pending · 2/ });
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(view.container.querySelectorAll(".pending-row")).toHaveLength(2);
+
+    const firstRow = view.container.querySelectorAll<HTMLButtonElement>(".pending-row-button")[0]!;
+    expect(firstRow.getAttribute("aria-expanded")).toBe("false");
+    await fireEvent.click(firstRow);
+    expect(firstRow.getAttribute("aria-expanded")).toBe("true");
+    expect(firstRow.classList.contains("expanded")).toBe(true);
+
+    await fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(view.container.querySelector(".pending-list")).toBeNull();
+
+    await fireEvent.click(toggle);
+    expect(view.container.querySelectorAll(".pending-row")).toHaveLength(2);
+
+    await fireEvent.click(view.getByRole("button", { name: /Restore all/ }));
+    const { requestId } = restoreRequest();
+    deliver(mergeResult(requestId, refText));
+    await waitFor(() => expect(view.container.querySelector(".cm-file-reference")?.textContent).toBe("my file.md:10-20"));
+  });
+
   it("holds editor-tab externalization until the pending recovery result arrives", async () => {
     presentationStore.set(presentation("sidebar", session()));
     setDraft("session", "webview", { text: "sidebar draft", images: [] });
@@ -377,32 +412,20 @@ function restoreButton(container: HTMLElement): HTMLButtonElement {
   return button;
 }
 
-describe("editable pending messages", () => {
-  it("targets the selected message for reorder, edit, and steering", async () => {
-    const first = { ...queuedPrompt("one", "Same prompt"), editable: true as const };
-    const second = { ...queuedPrompt("two", "Same prompt"), editable: true as const };
+describe("native pending messages", () => {
+  it("shows interrupted drafts separately and offers only group recovery", async () => {
+    const first = queuedPrompt("one", "Same prompt");
+    const second = { ...queuedPrompt("two", "Same prompt"), paused: true as const, editText: "Revised prompt" };
     presentationStore.set(presentation("sidebar", session("session", { queued: [first, second] })));
     const view = render(ClientApp, { props: { localComposerCommands: stubCommands } });
-
-    await fireEvent.click(view.getAllByRole("button", { name: "Move up" })[1]!);
-    expect(postMessage).toHaveBeenLastCalledWith(expect.objectContaining({
-      type: "updateQueuedPrompt", promptId: "two", action: { kind: "move", direction: "up" },
-    }));
-    await fireEvent.click(view.getAllByRole("button", { name: "Steer" })[0]!);
-    expect(postMessage).toHaveBeenLastCalledWith(expect.objectContaining({
-      type: "updateQueuedPrompt", promptId: "one", action: { kind: "steer" },
-    }));
-    await fireEvent.click(view.getAllByRole("button", { name: "Edit queued message" })[1]!);
-    expect(postMessage).toHaveBeenLastCalledWith(expect.objectContaining({
-      type: "updateQueuedPrompt", promptId: "two", action: { kind: "startEdit" },
-    }));
-    presentationStore.set(presentation("sidebar", session("session", { queued: [{ ...second, editing: true }, first] })));
-    const editor = await view.findByRole("textbox", { name: "Edit queued message" });
-    await fireEvent.input(editor, { target: { value: "Revised prompt" } });
-    await fireEvent.click(view.getByRole("button", { name: "Save" }));
-    expect(postMessage).toHaveBeenLastCalledWith(expect.objectContaining({
-      type: "updateQueuedPrompt", promptId: "two", action: { kind: "edit", text: "Revised prompt" },
-    }));
+    expect(view.getByText("Interrupted")).toBeTruthy();
+    expect(view.getByText("Revised prompt")).toBeTruthy();
+    expect(view.queryByRole("button", { name: /Move up|Edit queued message|Send now/ })).toBeNull();
+    await fireEvent.click(view.getByTitle("Collapse queued messages"));
+    expect(view.queryByText("Revised prompt")).toBeNull();
+    await fireEvent.click(view.getByTitle("Expand queued messages"));
+    await fireEvent.click(view.getByRole("button", { name: "Restore all" }));
+    expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "restoreQueuedPrompts" }));
   });
 });
 

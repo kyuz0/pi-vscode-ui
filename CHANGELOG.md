@@ -6,13 +6,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-15
+
 ### Added
 
-- Render editor-inserted file references as editable tags in the composer and as tags in sent messages. The model receives the complete `ref:` marker, path and selected line range without the file contents.
+- Editable file and selection reference tags in the Composer and clickable file links in sent user messages via explicit `` ref:`path:start-end` `` markers, leaving ordinary inline code plain without reading file contents. ([#47](https://github.com/frostime/pi-vscode-ui/pull/47))
+- Prompt queueing while Pi compacts context: `/compact` frees the Composer once compaction begins, prompts sent during manual compaction wait until it ends and can be withdrawn with images via **Restore all**, and prompts during automatic compaction queue directly into Pi. ([#19](https://github.com/frostime/pi-vscode-ui/pull/19))
+
+### Changed
+
+- Desktop ships only as the signed MSI: portable ZIP builds and their archive checksum, build-information and extraction-verification files are gone, and packaged checks run against the build output instead. Install the MSI once if you were running a portable build.
+- Pending **Steer** and **Queue** messages now dock in a compact, collapsible panel above the Composer with click-to-expand rows instead of sitting at the bottom of the scrolling transcript. (layout inspired by [#30](https://github.com/frostime/pi-vscode-ui/pull/30))
+- Change default theme of Desktop App from VsCode Dark/Light to Github theme
+
+## [0.17.5] - 2026-12-12
+
+### Changed
+
+- Extension request titles now keep a 3.5-line preview with an expand toggle instead of clipping to one ellipsized line.
+- The start page now groups **New session** with an attached temporary-session button and sets **Resume session** beside them; the temporary-session tooltip states that the session is never saved.
 
 ### Fixed
 
-- Show the full URL and ask for confirmation each time a web link opens from a chat message, including links to trusted sites. VS Code may also ask about an untrusted domain.
+- Desktop fails to invoke system notification on agent settled.
+
+## [0.17.4] - 2026-12-09
+
+### Changed
+
+- Align the output-speed, **Usage** and context indicators on one baseline and tighten the row above the Composer.
+- The green lamp indicator of a ready(idle) session is dimmed to make it read clearly against the brighter pulsing lamp of a running Session.
+
+### Fixed
+
+- Keep the VS Code session list on the remote machine, so another computer opening the same remote workspace can see it. ([#45](https://github.com/frostime/pi-vscode-ui/pull/45))
+
+## [0.17.3] - 2026-12-07
+
+### Added
+
+- Recall earlier prompts from the current conversation branch with Up/Down when the cursor is at the start of the Composer. Returning past the newest prompt restores the original draft. ([#52](https://github.com/frostime/pi-vscode-ui/issues/52))
+
+### Changed
+
+- Make the output-speed icon smaller, soften its dial outline and increase the gap before its value to match the adjacent Usage and context indicators.
+
+### Fixed
+
+- Match Desktop sidebar Session lamps to the conversation header: green when ready, pulsing green while running, yellow while queued, starting or stopping, and gray when stopped. Input requests retain yellow warning icons, and failures retain red error icons. Hover over a Session to see its status.
 
 ## [0.17.2] - 2026-12-06
 
@@ -61,7 +102,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Rename sessions from their editor tabs or with `/name` and `/alias` in the Composer ([#13](https://github.com/frostime/pi-vscode-ui/pull/13)). FrostPi follows names set in Pi and restores saved names for sessions still labeled `New session`.
 - Use `/new` to start a conversation in place and keep the previous one available to resume. ([#13](https://github.com/frostime/pi-vscode-ui/pull/13))
 - Fork a saved message while Pi is responding, without interrupting the original reply. You can cancel the fork before it joins the session list. To keep a new fork in the list after restarting FrostPi, send a message in it or rename it. ([#13](https://github.com/frostime/pi-vscode-ui/pull/13))
-- Stop or restart Pi without closing the session or losing saved history. **Stop Pi Process** discards queued messages and asks for confirmation while a response or extension UI request is active. Use `/reload` to refresh Pi extensions, skills, and other resources without restarting. ([#13](https://github.com/frostime/pi-vscode-ui/pull/13))
+- Stop or restart Pi without closing the session or losing saved history. **Stop Pi Process** warns that queued messages will be discarded. Use `/reload` to refresh Pi extensions, skills, and other resources without restarting. ([#13](https://github.com/frostime/pi-vscode-ui/pull/13))
 - Delete a saved session without deleting its forks. VS Code tries the trash first; Desktop deletes the file permanently after confirmation. ([#13](https://github.com/frostime/pi-vscode-ui/pull/13))
 - Focus View folds tool calls and reasoning by default while a reply runs, leaving reply text visible. Afterward, open **Worked** to read interim replies without expanding every tool call. Running and finished turns have separate folding settings. ([#13](https://github.com/frostime/pi-vscode-ui/pull/13))
 
@@ -664,7 +705,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add editor context capture, file navigation, Git-base diffs, diagnostics export, CSP, and trusted-workspace constraints.
 - Add production builds, tests, VSIX verification, release scripts, and maintenance documentation.
 
-[Unreleased]: https://github.com/frostime/pi-vscode-ui/compare/v0.17.1...HEAD
+[Unreleased]: https://github.com/frostime/pi-vscode-ui/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/frostime/pi-vscode-ui/compare/v0.17.5...v0.18.0
+[0.17.5]: https://github.com/frostime/pi-vscode-ui/compare/v0.17.4...v0.17.5
+[0.17.4]: https://github.com/frostime/pi-vscode-ui/compare/v0.17.3...v0.17.4
+[0.17.3]: https://github.com/frostime/pi-vscode-ui/compare/v0.17.2...v0.17.3
 [0.17.1]: https://github.com/frostime/pi-vscode-ui/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/frostime/pi-vscode-ui/compare/v0.16.7...v0.17.0
 [0.16.7]: https://github.com/frostime/pi-vscode-ui/compare/v0.16.6...v0.16.7

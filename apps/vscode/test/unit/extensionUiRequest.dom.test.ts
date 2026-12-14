@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, within } from "@testing-library/svelte";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import ExtensionUiRequestCard from "$ui/features/extension-ui/ExtensionUiRequestCard.svelte";
 
@@ -7,6 +7,8 @@ const bridge = vi.hoisted(() => ({ post: vi.fn() }));
 vi.mock("$ui/bridge/hostBridge", () => ({ postToHost: bridge.post }));
 
 afterEach(cleanup);
+beforeEach(() => { vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} }); });
+afterEach(() => vi.unstubAllGlobals());
 
 it("keeps multiline prompt details keyboard-accessible above the choices", () => {
   const details = "Working directory: /workspace\n  preserved indentation\nReason: complete explanation";
@@ -18,8 +20,7 @@ it("keeps multiline prompt details keyboard-accessible above the choices", () =>
   });
   const region = view.getByRole("region", { name: "Prompt details" });
   expect(region.tabIndex).toBe(0);
-  expect(within(region).getByText("Run this command?")).toBeTruthy();
-  expect(region.querySelector("p")?.textContent).toBe(details);
+  expect(region.querySelector(".prompt-text")?.textContent).toBe("Run this command?\n" + details);
   const choices = view.getByRole("group", { name: "Choices" });
   expect(region.contains(choices)).toBe(false);
   expect(choices.classList.contains("choice-list")).toBe(false);

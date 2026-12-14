@@ -6,12 +6,23 @@ import { formatPromptReference } from "$shared/files/promptReferences";
 import { referenceChips } from "$ui/features/composer/referenceChips";
 
 const views: EditorView[] = [];
-afterEach(() => { for (const view of views.splice(0)) { view.destroy(); view.dom.remove(); } });
+afterEach(() => {
+  for (const view of views.splice(0)) {
+    view.destroy();
+    view.dom.remove();
+  }
+});
+
 function editor(text: string, readOnly = false) {
   const compartment = new Compartment();
-  const view = new EditorView({ state: EditorState.create({ doc: text, selection: { anchor: text.length },
-    extensions: [history(), referenceChips(), compartment.of(EditorState.readOnly.of(readOnly))],
-  }), parent: document.body });
+  const view = new EditorView({
+    state: EditorState.create({
+      doc: text,
+      selection: { anchor: text.length },
+      extensions: [history(), referenceChips(), compartment.of(EditorState.readOnly.of(readOnly))],
+    }),
+    parent: document.body,
+  });
   views.push(view);
   return { view, compartment };
 }
@@ -32,7 +43,8 @@ describe("Composer file reference chips", () => {
   });
 
   it("removes only the chosen reference and restores it with undo/redo", () => {
-    const first = formatPromptReference("first.md"), second = formatPromptReference("second.md");
+    const first = formatPromptReference("first.md");
+    const second = formatPromptReference("second.md");
     const text = `before ${first} between ${second} after`;
     const { view } = editor(text);
     view.dom.querySelector<HTMLButtonElement>('[aria-label="Remove file reference first.md"]')!.click();

@@ -48,19 +48,25 @@
   const stopTitle = $derived(hasActiveBackgroundWorkers(session.extensionWidgets)
     ? "Stop this response. Background workers keep running."
     : "Stop this response");
+  const promptHistory = $derived(session.isNavigatingTree ? [] : session.conversationItems.flatMap((item) => {
+    if (item.type !== "turn" || !item.userMessage) return [];
+    const text = item.userMessage.blocks.flatMap((block) => block.type === "text" ? [block.text] : []).join("");
+    return text.trim() ? [text] : [];
+  }));
   const sendShortcut = $derived(session.composerSendOnEnter ? "Enter" : "Ctrl+Enter");
   const streamingBehavior = $derived($composerStreamingBehaviors[session.id] ?? session.composerStreamingBehavior);
-  const unavailable = $derived(
+  const composerUnavailable = $derived(
     session.status === "queued" || session.status === "starting" || session.status === "stopping" || session.status === "failed"
-    || session.historyStatus === "queued" || session.historyStatus === "loading" || session.isCompacting || session.isForking || session.isNavigatingTree,
+    || session.historyStatus === "queued" || session.historyStatus === "loading" || session.isForking || session.isNavigatingTree,
   );
+  const pickerDisabled = $derived(composerUnavailable || session.isCompacting);
   // Keep the draft unchanged from request admission through result application.
   const recoveryBusy = $derived(
     $queuedPromptRecoveryRequests[session.id] !== undefined || session.queuedPromptRecovery.state === "recovering",
   );
   const voiceDraft = $derived($voiceDrafts[session.id]);
   const canSend = $derived(!voiceDraft && (draft.text.trim().length > 0 || draft.images.length > 0)
-    && draft.images.length <= session.attachmentLimits.maxImages && !unavailable && !pendingRequestId && !recoveryBusy);
+    && draft.images.length <= session.attachmentLimits.maxImages && !composerUnavailable && !pendingRequestId && !recoveryBusy);
   const canRecoverDraft = $derived(!voiceDraft && !draft.text.length && !draft.images.length && Boolean(draft.lastText?.length) && !pendingRequestId && !recoveryBusy);
   const supportsImages = $derived(modelSupportsImages(session.model));
 
@@ -232,9 +238,16 @@
       bind:this={editor}
       sessionId={session.id}
       value={draft.text}
+      {promptHistory}
       readOnly={recoveryBusy}
       {commands}
-      placeholder={session.isNavigatingTree ? "Switching conversation branch…" : session.isStreaming || session.queuedSteers.length > 0 || session.queuedFollowUps.length > 0 ? "Steer or queue a message…" : "Ask Pi about this workspace…"}
+      placeholder={session.isNavigatingTree
+        ? "Switching conversation branch…"
+        : session.isCompacting && !session.isStreaming
+          ? "Queue a message for after compaction…"
+          : session.isStreaming || session.queuedSteers.length > 0 || session.queuedFollowUps.length > 0
+            ? "Steer or queue a message…"
+            : "Ask Pi about this workspace…"}
       onchange={setText}
       onrecoverdraft={recoverDraft}
       sendOnEnter={session.composerSendOnEnter}
@@ -250,12 +263,12 @@
             model={session.model}
             models={session.availableModels}
             scopedModelIds={session.scopedModelIds}
-            disabled={unavailable}
+            disabled={pickerDisabled}
           />
-          <ThinkingLevelPicker sessionId={session.id} model={session.model} level={session.thinkingLevel} disabled={unavailable} />
+          <ThinkingLevelPicker sessionId={session.id} model={session.model} level={session.thinkingLevel} disabled={pickerDisabled} />
         </div>
       {/if}
-      <VoiceInputButton sessionId={session.id} authority={draftAuthority} disabled={unavailable || recoveryBusy || Boolean(pendingRequestId)} />
+      <VoiceInputButton sessionId={session.id} authority={draftAuthority} disabled={composerUnavailable || recoveryBusy || Boolean(pendingRequestId)} />
       <div class="composer-toolbar-right">
         {#if canRecoverDraft}
           <button class="icon-button" type="button" aria-label="Recover last draft" title="Recover last draft (↑)" onclick={recoverDraft}>
@@ -267,7 +280,7 @@
           <button class="send-button stop-button" type="button" aria-label="Cancel Fork" title="Cancel Fork and restore the original session" onclick={() => postToHost({ type: "cancelFork", sessionId: session.id })}>
             <span class="codicon codicon-debug-stop"></span>
           </button>
-        {:else if session.isStreaming}
+        {:else if session.isStreaming || session.isCompacting}
           {#if canSend}
             <StreamingSendButton
               selected={streamingBehavior}
@@ -276,7 +289,13 @@
               onsubmit={submit}
             />
           {/if}
-          <button class="send-button stop-button" type="button" aria-label="Stop response" title={stopTitle} onclick={() => postToHost({ type: "abort", sessionId: session.id })}>
+          <button
+            class="send-button stop-button"
+            type="button"
+            aria-label={session.isCompacting && !session.isStreaming ? "Stop compaction" : "Stop response"}
+            title={session.isCompacting && !session.isStreaming ? "Stop context compaction" : stopTitle}
+            onclick={() => postToHost({ type: "abort", sessionId: session.id })}
+          >
             <span class="codicon codicon-debug-stop"></span>
           </button>
         {:else}
