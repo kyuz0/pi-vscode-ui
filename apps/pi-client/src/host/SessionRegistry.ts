@@ -4,7 +4,7 @@ import { basename, normalize, resolve } from "node:path";
 
 import type { RpcExtensionUiResponse, StreamingBehavior, ThinkingLevel } from "@frostime/pi-rpc";
 
-import type { QueuedPromptAction, WebviewImageInput } from "../shared/bridge/webviewToHost.js";
+import type { WebviewImageInput } from "../shared/bridge/webviewToHost.js";
 import type { QuestionDraftSubmission } from "../shared/question-tool/questionToolProtocol.js";
 import type { SessionRuntimeStatus, SessionSummaryView, SessionViewModel, WorkspaceViewModel } from "../shared/model/sessionViewModel.js";
 import { sameCanonicalPath } from "../core/_shared/canonicalPath.js";
@@ -30,7 +30,7 @@ export interface RegistryToast {
   message: string;
 }
 
-type SystemNotificationEvent = "inputRequired" | "failed" | "completed";
+type SystemNotificationEvent = "inputRequired" | "sessionFailed" | "completed" | "error";
 type DiscoverSessionWorkingDirectories = typeof discoverSessionWorkingDirectories;
 
 /** Title FrostPi shows until Pi names the session; also the marker for an unnamed record. */
@@ -559,17 +559,21 @@ export class SessionRegistry {
     if (runtime.view.historyStatus === "queued" || runtime.view.historyStatus === "loading") {
       throw new Error("Wait for conversation history to finish loading before sending a prompt.");
     }
-    if (runtime.view.isCompacting) throw new Error("Wait for context compaction to finish before sending a prompt.");
     const hostCommand = parseHostCommand(text);
     // A command this runtime cannot be answered for stays the runtime's own text.
     if (hostCommand && runtime.answersHostCommand(hostCommand.name)) {
+      // Ordinary prompts queue through compaction; FrostPi host commands act immediately, so they wait.
+      if (runtime.view.isCompacting) throw new Error("Wait for context compaction to finish before running this command.");
       if (images.length > 0) throw new Error(`/${hostCommand.name} does not support image attachments.`);
       // Host commands never become a user prompt and never promote a Provisional Session.
       switch (hostCommand.name) {
-        case "compact":
-          await runtime.compact(hostCommand.argument || undefined);
+        case "compact": {
+          // Return once compaction starts so the Composer unlocks to queue prompts; later failures surface via compaction_end.
+          const { done } = await runtime.beginCompaction(hostCommand.argument || undefined, { text, sourceRequestId });
           runtime.clearComposerSeed();
+          void done.catch((error: unknown) => this.#logger.error(`Compaction of session ${sessionId} failed`, error));
           return;
+        }
         case "new":
           await this.startNewConversation(sessionId);
           return;
@@ -631,19 +635,6 @@ export class SessionRegistry {
         }
       }
     });
-  }
-
-  async updateQueuedPrompt(sessionId: string, promptId: string, action: QueuedPromptAction): Promise<void> {
-    this.#assertSessionOutsideFork(sessionId);
-    const runtime = this.#requireRuntime(sessionId);
-    if (action.kind === "steer") {
-      await this.#startJobs.get(runtime.id);
-      await this.#ensureRunning(runtime);
-      // A ready process can still be restoring its persisted conversation.
-      await this.#historyJobs.get(runtime.id)?.catch(() => undefined);
-    }
-    await runtime.updateQueuedPrompt(promptId, action);
-    await this.#persistenceQueue;
   }
 
   async restoreQueuedPrompts(sessionId: string, requestId?: string) {
@@ -1102,7 +1093,7 @@ export class SessionRegistry {
       {
         // A Fork still running in its own process is not a Session yet; nothing it reports reaches the collection.
         onChange: (runtime) => { if (!this.#processForks.has(runtime.id)) this.#handleRuntimeChange(runtime); },
-        onAgentTurnCompleted: (runtime) => { if (!this.#processForks.has(runtime.id)) void this.#showSystemNotification(runtime, "completed"); },
+        onAgentRunSettled: (runtime, outcome) => { if (!this.#processForks.has(runtime.id)) void this.#showSystemNotification(runtime, outcome); },
         onExtensionCommandCompletionUnconfirmed: (runtime, message) => { if (!this.#processForks.has(runtime.id)) this.#toastEmitter.fire({ level: "warning", message }); },
         onEditorText: (runtime, text) => { if (!this.#processForks.has(runtime.id)) this.#setComposerTextEmitter.fire({ sessionId: runtime.id, text }); },
       },
@@ -1313,7 +1304,7 @@ export class SessionRegistry {
     }
     if (inputRequired) void this.#showSystemNotification(runtime, "inputRequired");
     if (previousStatus && previousStatus !== "failed" && view.status === "failed") {
-      void this.#showSystemNotification(runtime, "failed");
+      void this.#showSystemNotification(runtime, "sessionFailed");
     }
     const metadataChanged = Boolean(previous && (
       previous.title !== view.title ||
@@ -1353,17 +1344,18 @@ export class SessionRegistry {
     const scope = this.#configurationScopeCwd(runtime.view.cwd);
     if (!readConfiguration(this.#host, scope).experimentalNotificationsEnabled) return;
     const backgroundSession = runtime.id !== this.#activeSessionId;
-    const message = event === "inputRequired"
-      ? backgroundSession ? "A background FrostPi session is waiting for input." : "FrostPi is waiting for your input."
-      : event === "completed"
-        ? backgroundSession ? "A background FrostPi session completed an agent turn." : "FrostPi completed an agent turn."
-        : "A FrostPi session failed. Open the session for details.";
+    const message = {
+      inputRequired: backgroundSession ? "A background FrostPi session is waiting for input." : "FrostPi is waiting for your input.",
+      completed: backgroundSession ? "A background FrostPi session completed an agent turn." : "FrostPi completed an agent turn.",
+      error: backgroundSession ? "An agent turn failed in a background FrostPi session." : "A FrostPi agent turn failed.",
+      sessionFailed: "A FrostPi session failed. Open the session for details.",
+    }[event];
     const title = event === "completed" ? "FrostPi turn completed" : "FrostPi needs your attention";
-    const shown = this.#host.systemToast ? await this.#host.systemToast(title, message) : false;
-    if (!shown && !this.#host.window.focused()) {
-      if (event === "failed") this.#host.window.showError(message);
-      else this.#host.window.showInformation(message);
-    }
+    const submitted = await this.#host.systemToast?.(title, message);
+    const window = this.#host.window;
+    if (submitted || window.focused() || window.canShowNotificationFallback?.() === false) return;
+    if (event === "sessionFailed" || event === "error") window.showError(message);
+    else window.showInformation(message);
   }
 
   #scheduleChange(): void {

@@ -330,7 +330,7 @@ describe("Host slash commands through the real Registry and child-process path",
       { phase: "history", edit: false },
       { phase: "history", edit: true },
       { phase: "startup", edit: false },
-    ] as const)("keeps Send now behind $phase and preserves concurrent edits: $edit", async ({ phase, edit }) => {
+    ] as const)("never resends interrupted input during $phase and retains a rejected draft transfer: $edit", async ({ phase, edit }) => {
       const fixture = await host();
       const { registry, view } = fixture;
       const sessionId = await fixture.startSession();
@@ -365,37 +365,30 @@ describe("Host slash commands through the real Registry and child-process path",
         });
         restore = () => probe.mockRestore();
       }
-      let delivery: Promise<void> | undefined;
-      let deliveryError: unknown;
       const restart = registry.retrySession(sessionId);
       try {
         await loading;
         expect(view(sessionId).status).toBe("ready");
         if (phase === "history") expect(view(sessionId).historyStatus).toBe("loading");
-        delivery = registry.updateQueuedPrompt(sessionId, prompt.id, { kind: "steer" })
-          .catch((error: unknown) => { deliveryError = error; });
         await new Promise((resolve) => setTimeout(resolve, 30));
         expect(view(sessionId).queuedFollowUps).toContainEqual(expect.objectContaining({ id: prompt.id, paused: true }));
         expect(userPrompts(view(sessionId))).not.toContain("Keep this queued prompt");
-        if (edit) {
-          await registry.updateQueuedPrompt(sessionId, prompt.id, { kind: "startEdit" });
-          await registry.updateQueuedPrompt(sessionId, prompt.id, { kind: "editDraft", text: "Keep my new edit" });
-        }
       } finally {
         release();
         await restart;
-        await delivery;
         restore();
       }
+      expect(userPrompts(view(sessionId))).not.toContain("Keep this queued prompt");
+      await fixture.waitFor(() => view(sessionId).historyStatus === "loaded");
+      const recovered = await registry.restoreQueuedPrompts(sessionId, "restore");
+      expect(recovered.content.text).toBe(prompt.text);
+      registry.finishQueuedPromptRecovery(sessionId, "restore", !edit);
       if (edit) {
-        expect(deliveryError).toMatchObject({ message: "Finish editing this message before sending it." });
-        expect(view(sessionId).queuedFollowUps).toContainEqual(expect.objectContaining({ id: prompt.id, editing: true, editText: "Keep my new edit" }));
-        expect(userPrompts(view(sessionId))).not.toContain("Keep this queued prompt");
+        expect(view(sessionId).queuedFollowUps).toContainEqual(expect.objectContaining({ id: prompt.id, paused: true, text: prompt.text }));
       } else {
-        expect(deliveryError).toBeUndefined();
-        await fixture.waitFor(() => userPrompts(view(sessionId)).includes("Keep this queued prompt") && !view(sessionId).isStreaming);
-        expect(userPrompts(view(sessionId)).filter((text) => text === "Keep this queued prompt")).toHaveLength(1);
+        expect(view(sessionId).queuedFollowUps).toEqual([]);
       }
+      expect(userPrompts(view(sessionId))).not.toContain("Keep this queued prompt");
     }, 30_000);
 
     it("loads a large session's full history in the second process before forking", async () => {

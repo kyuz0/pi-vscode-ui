@@ -77,7 +77,8 @@ export async function createDesktopBackend(options: DesktopBackendOptions) {
   const publish = (channel: string, value: unknown): boolean => !disposed && transport.publish(channel, value);
   const applyAppearance = (): void => {
     const theme = readDesktopTheme(settingsStore.values);
-    native.appearance(theme, desktopThemes[theme].background, readDesktopZoom(settingsStore.values));
+    const entry = desktopThemes[theme];
+    native.appearance(entry.kind, entry.background, readDesktopZoom(settingsStore.values));
   };
   applyAppearance();
   const logger: RuntimeLogger = {
@@ -104,7 +105,9 @@ export async function createDesktopBackend(options: DesktopBackendOptions) {
     await navigation.selectProject(project.id);
     resume.hide();
   };
+  const isVisible = () => !disposed && transport.visible();
   const host = createDesktopHost({
+    isVisible,
     native, projects, interactions, resume, openFolder: addProject, settingsStore, storage: stateStore,
     clientVersion: options.clientVersion,
     openSettings: (target) => {
@@ -186,7 +189,7 @@ export async function createDesktopBackend(options: DesktopBackendOptions) {
   const visibility = host.createEventEmitter<boolean>();
   const connection = new WebviewConnection(registry, {
     surface: { kind: "sidebar" },
-    isVisible: () => !disposed && transport.visible(),
+    isVisible,
     postMessage: (message) => {
       return Promise.resolve(publish("frostpi:client:out", message));
     },

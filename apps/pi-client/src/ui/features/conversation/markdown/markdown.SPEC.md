@@ -1,10 +1,10 @@
 ---
 title: Conversation Markdown Rendering
-description: Sanitization, file references, streaming Mermaid, and source-text copy behavior.
+description: CSP and sanitization red lines, Host-mediated image loading, link routing, and source-text copy boundaries.
 scope:
-  - /apps/pi-client/src/ui/features/conversation/markdown/**
-  - /apps/pi-client/src/ui/features/conversation/diffPresentation.ts
-updated: 2026-12-06
+  - apps/pi-client/src/ui/features/conversation/markdown/**
+  - apps/pi-client/src/host/bridge/markdown-images/**
+updated: 2026-12-10
 ---
 
 # Conversation Markdown Rendering

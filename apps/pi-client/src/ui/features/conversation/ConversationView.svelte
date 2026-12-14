@@ -1,10 +1,7 @@
 <script lang="ts">
-  import type { QueuedPromptAction } from "$shared/bridge/webviewToHost";
-  import type { QueuedPromptView } from "$shared/model/conversationModel";
   import type { SessionViewModel } from "$shared/model/sessionViewModel";
   import { onDestroy, onMount } from "svelte";
 
-  import { postToHost } from "../../bridge/hostBridge";
   import NewUpdatesButton from "./scrolling/NewUpdatesButton.svelte";
   import { INITIAL_SCROLL_FOLLOW_STATE, reduceScrollFollow } from "./scrolling/scrollFollowState";
   import { composerDrafts } from "../composer/composerDraftStore.svelte";
@@ -24,19 +21,20 @@
   } = $props();
   let scroller: HTMLDivElement;
   let content: HTMLDivElement;
-  let editDrafts = $state<Record<string, string>>({});
   let followState = $state({ ...INITIAL_SCROLL_FOLLOW_STATE });
   let lastConversationContentRevision = 0;
   let lastTurnCount = 0;
   let programmaticScroll = false;
   let resizeObserver: ResizeObserver | null = null;
+  let pendingCollapsed = $state(false);
+  let expandedPendingId = $state<string | null>(null);
+  let pendingSessionId = "";
 
   const turnCount = $derived(session.conversationItems.filter((item) => item.type === "turn").length);
   const queuedPrompts = $derived([
     ...session.queuedSteers.map((item) => ({ item, delivery: "Steer" as const })),
-    ...session.queuedFollowUps.map((item) => ({ item, delivery: "Queue" as const })),
+    ...session.queuedFollowUps.map((item) => ({ item, delivery: item.paused ? "Interrupted" as const : "Queue" as const })),
   ]);
-  const editablePrompts = $derived(session.queuedFollowUps.filter((prompt) => prompt.editable));
   const recoveryPending = $derived($queuedPromptRecoveryRequests[session.id] !== undefined);
   const recoveryAction = $derived(queuedPromptRecoveryAction(
     session,
@@ -45,14 +43,17 @@
     submissionPending,
   ));
 
-  const controlsDisabled = $derived(recoveryPending || session.queuedPromptRecovery.state === "recovering"
-    || session.isCompacting || session.isForking || session.isNavigatingTree);
-
-  function updatePrompt(prompt: QueuedPromptView, action: QueuedPromptAction): void {
-    postToHost({ type: "updateQueuedPrompt", sessionId: session.id, promptId: prompt.id, action });
-  }
-
-  function focusEdit(field: HTMLTextAreaElement): void { field.focus(); }
+  $effect(() => {
+    const currentSessionId = session.id;
+    const count = queuedPrompts.length;
+    if (currentSessionId !== pendingSessionId || count === 0) {
+      pendingSessionId = currentSessionId;
+      pendingCollapsed = false;
+      expandedPendingId = null;
+    } else if (expandedPendingId && !queuedPrompts.some((queued) => queued.item.id === expandedPendingId)) {
+      expandedPendingId = null;
+    }
+  });
 
   onMount(() => {
     resizeObserver = new ResizeObserver(() => {
@@ -107,9 +108,9 @@
 </script>
 
 <div class="conversation-frame">
-  <!-- Some VS Code webview hosts restore Composer focus before copying when the body has
-       focus, clearing the transcript selection. Let a selection drag focus this container
-       without adding a Tab stop. -->
+  <!-- [SPEC] Some VS Code webview hosts restore Composer focus before copying when the body has
+       focus, clearing the transcript selection. Keep tabindex="-1" so a selection drag focuses
+       this scroller without adding a Tab stop. -->
   <div class="conversation" bind:this={scroller} onscroll={handleScroll} tabindex="-1">
     <div class="conversation-inner" bind:this={content}>
       {#if session.conversationItems.length === 0}
@@ -153,83 +154,58 @@
   {#if queuedPrompts.length}
     <section class="queued-follow-ups" aria-label="Queued prompts">
       <div class="pending-head">
-        <span class="pending-label">Pending · {queuedPrompts.length}</span>
-        <button class="pending-restore" type="button" aria-busy={recoveryAction.busy}
-          disabled={!recoveryAction.canRestore || editablePrompts.some((prompt) => prompt.editing)}
-          title={recoveryAction.disabledReason ?? "Restore pending messages into the composer"}
-          onclick={onrestore}>
+        <button
+          class="pending-toggle"
+          type="button"
+          aria-expanded={!pendingCollapsed}
+          aria-controls="pending-queue-list"
+          title={pendingCollapsed ? "Expand queued messages" : "Collapse queued messages"}
+          onclick={() => { pendingCollapsed = !pendingCollapsed; }}
+        >
+          <span class={`codicon codicon-chevron-${pendingCollapsed ? "right" : "down"}`} aria-hidden="true"></span>
+          <span class="pending-label">Pending · {queuedPrompts.length}</span>
+        </button>
+        <button
+          class="pending-restore"
+          type="button"
+          aria-busy={recoveryAction.busy}
+          disabled={!recoveryAction.canRestore}
+          title={recoveryAction.busy
+            ? "Restoring pending messages…"
+            : recoveryAction.disabledReason ?? "Restore all pending content into the Composer without stopping this run"}
+          onclick={onrestore}
+        >
           <span class="codicon codicon-history" aria-hidden="true"></span>
-          {recoveryAction.busy ? "Restoring…" : "Restore all"}
+          <span>{recoveryAction.busy ? "Restoring…" : "Restore all"}</span>
         </button>
       </div>
-      {#if queuedPrompts.some(({ item }) => item.paused)}<p class="pending-reason">Pending messages are paused. Send them when you are ready.</p>{/if}
-      {#if recoveryAction.disabledReason}<p class="pending-reason">{recoveryAction.disabledReason}</p>{/if}
-      <ol class="pending-list">
-        {#each queuedPrompts as { item: prompt, delivery } (prompt.id)}
-          {@const index = editablePrompts.indexOf(prompt)}
-          <li class="pending-row">
-            {#if prompt.editing}
-              <form class="pending-edit" onsubmit={(event) => {
-                event.preventDefault();
-                updatePrompt(prompt, { kind: "edit", text: editDrafts[prompt.id] ?? prompt.editText ?? prompt.text });
-              }}>
-                <textarea aria-label="Edit queued message" rows="2" use:focusEdit
-                  value={editDrafts[prompt.id] ?? prompt.editText ?? prompt.text}
-                  oninput={(event) => {
-                    editDrafts[prompt.id] = event.currentTarget.value;
-                    updatePrompt(prompt, { kind: "editDraft", text: event.currentTarget.value });
-                  }}
-                  onkeydown={(event) => {
-                    if (event.key === "Escape") {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      updatePrompt(prompt, { kind: "cancelEdit" });
-                    }
-                  }}></textarea>
-                <div class="pending-actions">
-                  <button type="button" onclick={() => updatePrompt(prompt, { kind: "cancelEdit" })}>Cancel</button>
-                  <button type="submit" class="queue-primary"
-                    disabled={controlsDisabled || (!prompt.images.length && !(editDrafts[prompt.id] ?? prompt.text).trim())}>Save</button>
-                </div>
-              </form>
-            {:else}
-              <div class="pending-message">
-                {#if prompt.paused || !prompt.editable || index === 0}<span class="queued-badge">{prompt.paused ? "Paused" : prompt.editable ? "Next" : delivery}</span>{/if}
-                <div class="queued-text" title={prompt.text}>{prompt.text}</div>
-                {#if prompt.images.length}
-                  <span class="queued-images">{prompt.images.length} image{prompt.images.length === 1 ? "" : "s"}</span>
+      {#if recoveryAction.disabledReason}
+        <p class="pending-reason">{recoveryAction.disabledReason}</p>
+      {/if}
+      {#if !pendingCollapsed}
+        <ol id="pending-queue-list" class="pending-list">
+          {#each queuedPrompts as queued (queued.item.id)}
+            {@const expanded = expandedPendingId === queued.item.id}
+            {@const text = queued.item.editText ?? queued.item.text}
+            <li class="pending-row">
+              <button
+                class="pending-row-button"
+                class:expanded
+                type="button"
+                aria-expanded={expanded}
+                title={text || undefined}
+                onclick={() => { expandedPendingId = expanded ? null : queued.item.id; }}
+              >
+                <span class:queued-badge-steer={queued.delivery === "Steer"} class="queued-badge">{queued.delivery}</span>
+                {#if text}<span class="queued-text">{text}</span>{/if}
+                {#if queued.item.images.length}
+                  <span class="queued-images">{queued.item.images.length} image{queued.item.images.length === 1 ? "" : "s"}</span>
                 {/if}
-              </div>
-              {#if prompt.editable}
-                <div class="pending-actions">
-                  <button type="button" class="queue-primary" disabled={controlsDisabled}
-                    aria-label={session.isStreaming ? "Steer" : "Send now"}
-                    title={session.isStreaming ? "Steer the current run" : "Send this message now"}
-                    onclick={() => updatePrompt(prompt, { kind: "steer" })}>
-                    <span class="codicon codicon-zap" aria-hidden="true"></span>
-                  </button>
-                  <button type="button" aria-label="Edit queued message" title="Edit queued message" disabled={controlsDisabled}
-                    onclick={() => { editDrafts[prompt.id] = prompt.editText ?? prompt.text; updatePrompt(prompt, { kind: "startEdit" }); }}>
-                    <span class="codicon codicon-edit" aria-hidden="true"></span>
-                  </button>
-                  <button type="button" aria-label="Move up" title="Move up" disabled={controlsDisabled || index === 0}
-                    onclick={() => updatePrompt(prompt, { kind: "move", direction: "up" })}>
-                    <span class="codicon codicon-arrow-up" aria-hidden="true"></span>
-                  </button>
-                  <button type="button" aria-label="Move down" title="Move down" disabled={controlsDisabled || index === editablePrompts.length - 1}
-                    onclick={() => updatePrompt(prompt, { kind: "move", direction: "down" })}>
-                    <span class="codicon codicon-arrow-down" aria-hidden="true"></span>
-                  </button>
-                  <button type="button" aria-label="Remove queued message" title="Remove queued message" disabled={controlsDisabled}
-                    onclick={() => updatePrompt(prompt, { kind: "remove" })}>
-                    <span class="codicon codicon-trash" aria-hidden="true"></span>
-                  </button>
-                </div>
-              {/if}
-            {/if}
-          </li>
-        {/each}
-      </ol>
+              </button>
+            </li>
+          {/each}
+        </ol>
+      {/if}
     </section>
   {/if}
 </div>
@@ -266,9 +242,10 @@
 }
 .conversation-inner { padding-top: 14px; padding-bottom: 34px; }
 .conversation-frame { display: flex; flex-direction: column; }
-.conversation-frame > .conversation { flex: 1; min-height: 0; }
-.new-updates-anchor { position: relative; }
+.conversation-frame > .conversation { flex: 1; height: auto; min-height: 0; }
+.new-updates-anchor { position: relative; flex: none; }
 .queued-follow-ups {
+  flex: none;
   width: calc(100% - 28px);
   max-width: var(--content-max-width);
   margin: 0 auto 6px;
@@ -277,69 +254,88 @@
   border-radius: 7px;
   background: var(--frost-surface);
 }
-.pending-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 3px; }
-.pending-label { color: var(--frost-muted); font-size: var(--font-size-detail); font-weight: 600; }
-.pending-restore, .pending-actions > button {
+.pending-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 22px; }
+.pending-toggle, .pending-restore {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
   gap: 4px;
-  min-height: 22px;
-  min-width: 20px;
-  padding: 0 3px;
+  flex: none;
+  padding: 2px 5px;
   border: 0;
   border-radius: 4px;
   background: transparent;
   color: var(--frost-muted);
   font: inherit;
   font-size: var(--font-size-detail);
+  line-height: 1.4;
   white-space: nowrap;
   cursor: pointer;
 }
-.pending-actions :global(.codicon) { font-size: 13px; }
-.pending-restore:hover:not(:disabled), .pending-actions > button:hover:not(:disabled) { background: var(--frost-hover); color: var(--frost-text); }
-.pending-restore:disabled, .pending-actions > button:disabled { opacity: .4; cursor: default; }
-.pending-restore:focus-visible, .pending-actions > button:focus-visible, .pending-edit > textarea:focus-visible {
+.pending-toggle { padding-left: 2px; font-weight: 600; }
+.pending-toggle:hover, .pending-restore:hover:not(:disabled) { background: var(--frost-hover); color: var(--frost-text); }
+.pending-restore:disabled { opacity: .45; cursor: default; }
+.pending-toggle:focus-visible, .pending-restore:focus-visible, .pending-row-button:focus-visible {
   outline: 1px solid var(--frost-link);
   outline-offset: -1px;
 }
-.pending-actions > .queue-primary { color: var(--frost-link); }
-.pending-reason { margin: 0 3px 4px; color: var(--frost-muted); font-size: var(--font-size-detail); overflow-wrap: anywhere; }
+.pending-toggle :global(.codicon), .pending-restore :global(.codicon) { font-size: 12px; }
+.pending-restore[aria-busy="true"] :global(.codicon) { animation: pending-spin 1s linear infinite; }
+@keyframes pending-spin { to { transform: rotate(360deg); } }
+.pending-reason { margin: 0 3px 4px; color: var(--frost-muted); font-size: var(--font-size-detail); line-height: 1.35; overflow-wrap: anywhere; }
 .pending-list {
   display: grid;
-  max-height: min(32vh, 180px);
+  max-height: min(32vh, 160px);
   overflow-y: auto;
-  margin: 0;
+  margin: 2px 0 0;
   padding: 0;
   list-style: none;
 }
-.pending-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  min-height: 28px;
-  padding: 2px;
-  border-top: 1px solid var(--frost-border-soft);
-}
-.pending-message { flex: 1; display: flex; align-items: baseline; gap: 4px; min-width: 0; }
-.queued-badge { flex: none; color: var(--frost-link); font-size: var(--font-size-detail); font-weight: 600; }
-.queued-text { min-width: 0; color: var(--frost-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--font-size-ui); }
-.queued-images { flex: none; color: var(--frost-muted); font-size: var(--font-size-detail); }
-.pending-actions { flex: none; margin-left: auto; display: flex; justify-content: flex-end; gap: 1px; }
-.pending-edit { width: 100%; display: grid; gap: 2px; padding: 3px 0; }
-.pending-edit > textarea {
-  box-sizing: border-box;
+.pending-row { border-top: 1px solid var(--frost-border-soft); }
+.pending-row-button {
   width: 100%;
-  min-height: 37px;
-  resize: vertical;
-  padding: 3px 5px;
-  border: 1px solid var(--frost-border-soft);
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 3px;
+  border: 0;
   border-radius: 4px;
-  background: var(--frost-bg);
+  background: transparent;
   color: var(--frost-text);
   font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
+.pending-row-button:hover { background: var(--frost-hover); }
+.queued-badge {
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid var(--frost-border-soft);
+  border-radius: 3px;
+  color: var(--frost-muted);
+  font-size: calc(var(--font-size-ui) - 3px);
+  font-weight: 600;
+}
+.queued-badge-steer {
+  color: var(--frost-link);
+  border-color: color-mix(in srgb, var(--frost-link) 40%, transparent);
+}
+.queued-text {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--font-size-ui);
+  line-height: 1.4;
+}
+.pending-row-button.expanded .queued-text {
+  white-space: pre-wrap;
+  overflow: visible;
+  text-overflow: unset;
+  overflow-wrap: anywhere;
+}
+.queued-images { flex: none; color: var(--frost-muted); font-size: var(--font-size-detail); }
 .session-progress {
   margin: 5px 0 12px;
   min-height: 34px;
@@ -359,10 +355,12 @@
 
 @media (max-width: 330px) {
   .conversation-inner { padding-left: 8px; padding-right: 8px; }
+  .queued-follow-ups { width: calc(100% - 16px); }
 }
 
 @media (max-width: 560px) {
   .conversation-inner { padding-left: 11px; padding-right: 11px; }
+  .queued-follow-ups { width: calc(100% - 22px); }
   .conversation-empty { min-height: min(380px, 58vh); padding-left: 8px; padding-right: 8px; }
   .conversation-empty :global(h2) { max-width: 100%; font-size: calc(var(--font-size-ui) + 3px); }
   .conversation-empty :global(p) { max-width: min(330px, 100%); }

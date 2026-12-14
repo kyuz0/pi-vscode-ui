@@ -86,6 +86,8 @@ export class ConversationProjection {
   #queuedSteers: QueuedPromptView[] = [];
   #queuedFollowUps: QueuedPromptView[] = [];
   readonly #unconfirmedNativePrompts = new Map<string, QueuedPromptView>();
+  /** Queued prompts held only by FrostPi (manual compaction), never promotable by Pi events. */
+  readonly #localOnlyQueuedIds = new Set<string>();
   #recoveringQueueContent = false;
   #activeTurnId: string | null = null;
   #persistedTurn: PersistedTurnState | null = null;
@@ -231,15 +233,6 @@ export class ConversationProjection {
     return id;
   }
 
-  enqueuePreservedSteer(prompt: QueuedPromptView): string {
-    const native = { ...prompt, delivery: "steer" as const };
-    delete native.editable;
-    delete native.paused;
-    this.#queuedSteers = [...this.#queuedSteers, native];
-    this.#markContentChanged();
-    return native.id;
-  }
-
   tagQueuedSubmission(id: string, sourceRequestId?: string): void {
     if (!sourceRequestId) return;
     this.#queuedSteers = this.#queuedSteers.map((prompt) => prompt.id === id ? { ...prompt, sourceRequestId } : prompt);
@@ -261,6 +254,18 @@ export class ConversationProjection {
     this.#markContentChanged();
   }
 
+  /** Marks a queued prompt as held locally by FrostPi so Pi events cannot promote it into a run. */
+  holdQueuedPrompt(id: string): void {
+    if (this.#queuedSteers.some((item) => item.id === id) || this.#queuedFollowUps.some((item) => item.id === id)) {
+      this.#localOnlyQueuedIds.add(id);
+    }
+  }
+
+  hasPromotableQueuedPrompts(): boolean {
+    const promotable = (item: QueuedPromptView) => !item.paused && !this.#localOnlyQueuedIds.has(item.id);
+    return this.#queuedSteers.some(promotable) || this.#queuedFollowUps.some(promotable);
+  }
+
   /** Keep content authoritative after recovery invalidates optimistic queue correspondence. */
   beginQueueRecovery(): void {
     this.#recoveringQueueContent = true;
@@ -268,6 +273,7 @@ export class ConversationProjection {
 
   clearQueuedPrompts(): void {
     this.#recoveringQueueContent = false;
+    this.#localOnlyQueuedIds.clear();
     if (this.#queuedSteers.length === 0 && this.#queuedFollowUps.length === 0) return;
     this.#queuedSteers = [];
     this.#queuedFollowUps = [];
@@ -325,6 +331,7 @@ export class ConversationProjection {
   }
 
   removeQueuedPrompt(id: string): boolean {
+    this.#localOnlyQueuedIds.delete(id);
     const nextSteers = this.#queuedSteers.filter((item) => item.id !== id);
     const nextFollowUps = this.#queuedFollowUps.filter((item) => item.id !== id);
     if (nextSteers.length === this.#queuedSteers.length && nextFollowUps.length === this.#queuedFollowUps.length) return false;
@@ -609,7 +616,16 @@ export class ConversationProjection {
       return;
     }
     let active = this.#activeTurn();
-    if (this.#hasQueuedPrompts() && active?.status === "running" && active.items.length === 0) {
+    const awaitingInitialUserEvent =
+      active?.userMessage !== undefined
+      && !active.userMessage.sourceEntryId
+      && !this.#eligibleLiveTurnIdSet.has(active.id);
+    if (
+      this.hasPromotableQueuedPrompts()
+      && active?.status === "running"
+      && active.items.length === 0
+      && !awaitingInitialUserEvent
+    ) {
       this.#store.removeTopLevelItem(active.id);
       this.#activeTurnId = null;
       active = undefined;
@@ -917,7 +933,7 @@ export class ConversationProjection {
   }
 
   #tryPromoteQueuedUserMessage(event: RpcEvent): boolean {
-    if (!this.#hasQueuedPrompts()) return false;
+    if (!this.hasPromotableQueuedPrompts()) return false;
     const message = event.message;
     if (!isRecord(message) || message.role !== "user") return false;
 
@@ -930,7 +946,7 @@ export class ConversationProjection {
     this.#resetStreamingAssistant({ keepPendingResponse: true });
 
     const timestamp = numericValue(message.timestamp) ?? promoted.timestamp;
-    const turn = this.#createUserTurn(promoted.text, promoted.images, timestamp);
+    const turn = this.#createUserTurn(promoted.text, promoted.images, timestamp, promoted.id);
     this.#store.appendItem(turn);
     this.#activeTurnId = turn.id;
     this.#markLiveTurnEligible(turn.id);
@@ -974,25 +990,22 @@ export class ConversationProjection {
   #promoteNextQueuedPrompt(): AgentTurnView | undefined {
     const next = this.#takeNextQueuedPrompt();
     if (!next) return undefined;
-    const turn = this.#createUserTurn(next.text, next.images, next.timestamp);
+    const turn = this.#createUserTurn(next.text, next.images, next.timestamp, next.id);
     this.#unconfirmedNativePrompts.set(turn.id, next);
     this.#store.appendItem(turn);
     return turn;
   }
 
+  /** Takes the next prompt Pi has (steers first); prompts FrostPi still holds stay queued. */
   #takeNextQueuedPrompt(): QueuedPromptView | undefined {
-    const steer = this.#queuedSteers[0];
+    const steer = this.#queuedSteers.find((item) => !this.#localOnlyQueuedIds.has(item.id));
     if (steer) {
-      this.#queuedSteers = this.#queuedSteers.slice(1);
+      this.#queuedSteers = this.#queuedSteers.filter((item) => item !== steer);
       return steer;
     }
-    const followUp = this.#queuedFollowUps.find((prompt) => !prompt.editable);
-    if (followUp) this.#queuedFollowUps = this.#queuedFollowUps.filter((prompt) => prompt.id !== followUp.id);
+    const followUp = this.#queuedFollowUps.find((item) => !item.paused && !this.#localOnlyQueuedIds.has(item.id));
+    if (followUp) this.#queuedFollowUps = this.#queuedFollowUps.filter((item) => item !== followUp);
     return followUp;
-  }
-
-  #hasQueuedPrompts(): boolean {
-    return this.#queuedSteers.length > 0 || this.#queuedFollowUps.some((prompt) => !prompt.editable);
   }
 
   #refreshBranchControls(branchEdges: readonly ActiveBranchEdge[]): void {
@@ -1073,6 +1086,7 @@ export class ConversationProjection {
     text: string,
     images: readonly WebviewImageInput[] | readonly ImageAttachmentView[],
     timestamp: number,
+    promotedId?: string,
   ): AgentTurnView & { userMessage: ConversationMessageView } {
     const blocks: MessageBlockView[] = [];
     if (text) blocks.push({ type: "text", text });
@@ -1086,7 +1100,8 @@ export class ConversationProjection {
       timestamp,
     };
     return {
-      id: `turn-${message.id}`,
+      // Only an actual promotion transfers identity. Recovery consumes display slots without this guarantee.
+      id: promotedId ?? `turn-${message.id}`,
       type: "turn",
       userMessage: message,
       items: [],

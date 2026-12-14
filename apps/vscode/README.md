@@ -50,6 +50,7 @@ FrostPi keeps Pi's functional workflows available from the GUI:
 - Stream ordered reasoning, tool activity, command output, errors, and final responses.
 - Save prompt drafts and image attachments locally per chat; press **↑** in an empty input or use **Recover last draft** to recover its last text. Temporary chats stay memory-only. Stopping a response keeps pending messages paused until you choose to send or remove them.
 - Paste PNG, JPEG, or WebP images directly into prompts.
+- File references from editor menus or `@` completion appear as editable input tags and file links in sent messages. Hover for the full path; edit or remove a tag in the input. Pi receives the complete path and line range without file contents. Ordinary backticked code stays plain.
 - Inspect the image Pi received in a tool card’s **Images** tab; multiple images load one at a time.
 - File references from editor menus or `@` completion appear as tags in the input and sent messages. Hover for the full path, click the filename to edit it, or use × to remove it. The prompt keeps the complete path and line range without inserting file contents; ordinary backticked code stays plain.
 - Use `/` completion for Pi extension commands, prompt templates, skills, and FrostPi-local actions.
@@ -57,7 +58,7 @@ FrostPi keeps Pi's functional workflows available from the GUI:
 - Switch provider/model and select only thinking levels supported by the active model's Pi metadata.
 - Read Pi's assembled system prompt from **Session actions → View system prompt**.
 - Resume sessions and use Pi's native `/compact` and session-summary behavior.
-- Queue messages while Pi runs, then edit or reorder them. Use **Steer** on a pending message to send it into the current run.
+- While Pi is running, choose **Queue** to follow up after the current work or **Steer** to guide the active run. Use **Restore all** to bring pending input back to the composer for editing.
 - Render rich Markdown including Mermaid, compaction records, branch summaries, and Pi extension custom messages.
 - Display PNG, JPEG, WebP, GIF, AVIF, BMP, and SVG image data in conversations. Local and remote image references stay as placeholders. Message attachments open in the image viewer.
 - Review command output and tool details; open files and Git-base diffs in native VS Code editors.

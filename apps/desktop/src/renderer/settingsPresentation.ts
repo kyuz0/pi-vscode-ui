@@ -1,4 +1,4 @@
-import { desktopSettingDefinitions, type SettingDefinition } from "../shared/desktopSettings.js";
+import { desktopSettingDefinitions, desktopThemes, type SettingDefinition } from "../shared/desktopSettings.js";
 
 export interface SettingPresentation {
   key: string;
@@ -36,7 +36,7 @@ export const settingsPages: readonly SettingsPage[] = [
     id: "appearance", title: "Appearance", icon: "color-mode", description: "Theme and typography for this Desktop app.",
     sections: [
       { title: "Theme", settings: [
-        { key: "desktop.theme", label: "Color theme", description: "Choose a built-in Desktop palette.", enumLabels: { dark: "Dark Modern", light: "Light Modern" } },
+        { key: "desktop.theme", label: "Color theme", description: "Choose a built-in Desktop palette.", enumLabels: Object.fromEntries(Object.entries(desktopThemes).map(([key, theme]) => [key, theme.label])) },
       ] },
       { title: "Interface", settings: [
         { key: "desktop.ui.fontFamily", label: "Interface font", description: "Sidebar, buttons, menus and settings. Default uses the system UI font; chat fonts set to Default also follow it.", placeholder: "default" },
@@ -50,6 +50,9 @@ export const settingsPages: readonly SettingsPage[] = [
         { key: "chat.editor.fontSize", label: "Composer text size", description: "Only the input editor; message text size stays separate.", unit: "px" },
         { key: "editor.fontFamily", label: "Code font fallback", description: "Used for code when Composer & code font is Default." },
       ] },
+      { title: "Chat layout", settings: [
+        { key: "frostpi.conversation.maxWidth", label: "Content width", description: "Maximum width of the conversation content column. Accept `<percentage>%` or `<width>px`, for example 75% or 960px. Invalid values use the full-width default (100%).", placeholder: "100%" },
+      ] },
     ],
   },
   {
@@ -61,7 +64,6 @@ export const settingsPages: readonly SettingsPage[] = [
         { key: "frostpi.conversation.collapseTurnTrace", label: "Collapse completed turn details", description: "Group tools, reasoning and interim replies above the final answer once a turn completes." },
         { key: "frostpi.conversation.collapseRunningTurnTrace", label: "Collapse running turn steps (Focus View)", description: "Fold each run of tool calls and reasoning into one row: while a turn is running, after it ends, and inside the opened summary of a finished turn. Replies stay visible." },
         { key: "frostpi.attachments.maxImageBytes", label: "Image size limit", description: "Pasted images over this limit cannot be attached. Images loaded from local files or HTTPS links in the conversation are also rejected if they exceed the limit.", unit: "MiB", scale: 1024 * 1024 },
-        { key: "frostpi.conversation.maxWidth", label: "Content width", description: "Maximum width of the conversation content column. Use a percentage or a pixel value. Invalid values use the full-width default (100%).", placeholder: "100%" },
       ] },
       { title: "Runtime", settings: [
         { key: "frostpi.pi.runtimeCompatibility", label: "Runtime compatibility", description: "Oh My Pi uses a limited compatibility profile, not its full TUI feature set.", effect: "Next Pi start", enumLabels: { pi: "Pi", "oh-my-pi": "Oh My Pi · limited" } },
@@ -108,7 +110,7 @@ export const settingsPages: readonly SettingsPage[] = [
         { key: "frostpi.diagnostics.level", label: "Log detail level", description: "Controls diagnostic verbosity. Prompts and model content are not logged.", enumLabels: { error: "Errors only", info: "Standard", debug: "Debug" } },
       ] },
       { title: "Notifications", settings: [
-        { key: "frostpi.notifications.experimental.enabled", label: "Native notifications", description: "Notify when an agent turn completes, a session fails, or FrostPi needs your input, but only while the app is unfocused. Requires the Windows MSI installation." },
+        { key: "frostpi.notifications.experimental.enabled", label: "Native notifications", description: "While the app is unfocused, notify when an agent run ends in success or error, a session fails, or FrostPi needs input. Requires the Windows MSI installation." },
       ] },
     ],
   },

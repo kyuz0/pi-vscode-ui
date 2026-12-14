@@ -27,6 +27,7 @@ describe("production draft persistence ownership", () => {
       await fixture.registry.sendPrompt(fixture.sessionId, "active", []);
       await fixture.registry.sendPrompt(fixture.sessionId, "first", [image], "followUp");
       await fixture.registry.sendPrompt(fixture.sessionId, "second", [{ ...image, id: "second-image" }], "followUp");
+      await fixture.registry.abort(fixture.sessionId);
       const originals = structuredClone(fixture.registry.sessionView(fixture.sessionId)?.queuedFollowUps ?? []);
       surface.send({ type: "restoreQueuedPrompts", sessionId: fixture.sessionId, requestId: "rejected-transfer", draftImageCount: 0 });
       await vi.waitFor(() => expect(surface.messages.some((message) => message.type === "restoreQueuedPromptsResult"
@@ -48,6 +49,7 @@ describe("production draft persistence ownership", () => {
       surface.send({ type: "ready" });
       await fixture.registry.sendPrompt(fixture.sessionId, "active", []);
       await fixture.registry.sendPrompt(fixture.sessionId, "preserve original", [image], "followUp");
+      await fixture.registry.abort(fixture.sessionId);
       const original = structuredClone(fixture.registry.sessionView(fixture.sessionId)?.queuedFollowUps[0]);
       surface.send({ type: "restoreQueuedPrompts", sessionId: fixture.sessionId, requestId: "failed-save", draftImageCount: 0 });
       await vi.waitFor(() => expect(surface.messages.some((message) => message.type === "restoreQueuedPromptsResult"
@@ -86,15 +88,12 @@ describe("production draft persistence ownership", () => {
     const fixture = await queuedRecoveryHost();
     try {
       await fixture.registry.sendPrompt(fixture.sessionId, "active", []);
-      await fixture.registry.sendPrompt(fixture.sessionId, "manual input", [image], "followUp");
-      const prompt = fixture.registry.sessionView(fixture.sessionId)?.queuedFollowUps[0];
-      if (!prompt) throw new Error("Expected the editable input before manual steering");
       vi.spyOn(PiRpcApi.prototype, "prompt").mockRejectedValueOnce(new PiRpcCommandError("Synthetic steering response", "prompt", reason));
-      await fixture.registry.updateQueuedPrompt(fixture.sessionId, prompt.id, { kind: "steer" });
+      await fixture.registry.sendPrompt(fixture.sessionId, "manual input", [image], "steer");
       const next = fixture.registry.sendPrompt(fixture.sessionId, "new input", []);
       if (reason === "timeout") await expect(next).rejects.toThrow(/Restart|restart/);
       else await expect(next).resolves.toBeUndefined();
-      expect(fixture.registry.sessionView(fixture.sessionId)?.queuedFollowUps).toContainEqual(expect.objectContaining({ id: prompt.id, text: "manual input", images: prompt.images, paused: true }));
+      expect(fixture.registry.sessionView(fixture.sessionId)?.queuedFollowUps).toContainEqual(expect.objectContaining({ text: "manual input", images: [expect.objectContaining({ id: image.id, dataUrl: `data:image/png;base64,${image.data}` })], paused: true }));
     } finally {
       vi.restoreAllMocks();
       await fixture.dispose();
@@ -126,10 +125,7 @@ describe("production draft persistence ownership", () => {
     try {
       await fixture.registry.sendPrompt(fixture.sessionId, "active", []);
       await fixture.registry.sendPrompt(fixture.sessionId, "accepted native input", [image], "steer");
-      await fixture.registry.sendPrompt(fixture.sessionId, "reject-manual", [], "followUp");
-      const editable = fixture.registry.sessionView(fixture.sessionId)?.queuedFollowUps[0];
-      if (!editable) throw new Error("Expected the editable follow-up before manual steering");
-      await fixture.registry.updateQueuedPrompt(fixture.sessionId, editable.id, { kind: "steer" });
+      await fixture.registry.sendPrompt(fixture.sessionId, "reject-manual", [], "steer");
       await expect(fixture.registry.sendPrompt(fixture.sessionId, "another request", [])).rejects.toThrow(/Restart|restart/);
       expect(fixture.registry.sessionView(fixture.sessionId)?.queuedFollowUps.map((prompt) => prompt.text)).toEqual(["accepted native input", "reject-manual"]);
       await fixture.registry.abort(fixture.sessionId);

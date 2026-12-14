@@ -175,7 +175,8 @@ describe("queued recovery through the real Host and child-process path", () => {
     await waitForRecovery(() => registry.sessionView(sessionId)?.isCompacting === true);
     surface.send({ type: "checkpointComposerText", sessionId, text: "next draft", revision: 3 });
     await registry.stopSession(sessionId);
-    await waitForRecovery(() => surface.messages.some((m) => m.type === "promptResult" && m.requestId === "interrupted" && !m.ok));
+    await waitForRecovery(() => surface.messages.some((m) => m.type === "promptResult" && m.requestId === "interrupted" && m.ok));
+    expect(surface.messages.filter(m => m.type === "promptResult" && m.requestId === "interrupted")).toHaveLength(1);
     await drafts.textDrafts?.flushConfirmed();
     expect(registry.sessionView(sessionId)?.queuedFollowUps).toMatchObject([{ text, paused: true }]);
     expect(drafts.textDrafts?.get(sessionId)?.text).toBe("next draft");
@@ -195,6 +196,7 @@ describe("queued recovery through the real Host and child-process path", () => {
     expect(recoveryError(surface.messages, "during-compact")).toContain("compaction");
     await writeFile(join(fixture.directory, "compact"), "1");
     await compact;
+    await waitForRecovery(() => registry.sessionView(sessionId)?.isCompacting === false);
     surface.send({ type: "restoreQueuedPrompts", sessionId, requestId: "after-compact", draftImageCount: 0 });
     await waitForRecovery(() => recoveryResult(surface.messages, "after-compact") !== undefined);
     expect(recoveryResult(surface.messages, "after-compact")).toMatchObject({ ok: true, outcome: { content: { text: "still queued" } } });
