@@ -49,7 +49,7 @@ FrostPi aims to keep Pi's functional workflows available from the GUI: extension
 
 Conversation rendering supports ordered reasoning, tool activity, command output, errors, images, rich Markdown including Mermaid, compaction records, branch summaries, and extension-defined custom messages. Open a tool card’s **Images** tab to inspect the image Pi received; multiple images load one at a time.
 
-While Pi is running, choose **Queue** to follow up after the current work or **Steer** to guide the active run. Use **Restore all** to bring pending input back to the composer for editing.
+While Pi is running, choose **Queue** to follow up after the current work or **Steer** to guide the active run. Use **Restore all** to bring pending input back to the composer for editing. Enable `frostpi.composer.editableQueue` to edit, reorder, remove or steer individual follow-ups. FrostPi then submits them one at a time after each run. Leave it off for native Pi batching and extensions that inspect the queue.
 
 <table>
   <tr>

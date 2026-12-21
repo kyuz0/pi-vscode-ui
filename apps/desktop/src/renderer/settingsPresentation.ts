@@ -60,6 +60,7 @@ export const settingsPages: readonly SettingsPage[] = [
     sections: [
       { title: "Reading & input", settings: [
         { key: "frostpi.composer.sendOnEnter", label: "Send with Enter", description: "Enter sends instead of inserting a new line. Shift+Enter inserts a new line. Ctrl+Enter or Cmd+Enter sends in either mode." },
+        { key: "frostpi.composer.editableQueue", label: "Editable follow-ups", description: "Hold follow-ups for editing in FrostPi. Each starts a separate Pi run." },
         { key: "frostpi.composer.streamingBehavior", label: "Prompts sent while Pi is running", description: "The Composer can override this per session.", enumLabels: { followUp: "Queue for after the turn", steer: "Deliver during the turn" } },
         { key: "frostpi.conversation.collapseTurnTrace", label: "Collapse completed turn details", description: "Group tools, reasoning and interim replies above the final answer once a turn completes." },
         { key: "frostpi.conversation.collapseRunningTurnTrace", label: "Collapse running turn steps (Focus View)", description: "Fold each run of tool calls and reasoning into one row: while a turn is running, after it ends, and inside the opened summary of a finished turn. Replies stay visible." },

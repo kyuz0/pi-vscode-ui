@@ -1,7 +1,10 @@
 <script lang="ts">
+  import type { QueuedPromptAction } from "$shared/bridge/webviewToHost";
+  import type { QueuedPromptView } from "$shared/model/conversationModel";
   import type { SessionViewModel } from "$shared/model/sessionViewModel";
   import { onDestroy, onMount } from "svelte";
 
+  import { postToHost } from "../../bridge/hostBridge";
   import NewUpdatesButton from "./scrolling/NewUpdatesButton.svelte";
   import { INITIAL_SCROLL_FOLLOW_STATE, reduceScrollFollow } from "./scrolling/scrollFollowState";
   import { composerDrafts } from "../composer/composerDraftStore.svelte";
@@ -35,6 +38,9 @@
     ...session.queuedSteers.map((item) => ({ item, delivery: "Steer" as const })),
     ...session.queuedFollowUps.map((item) => ({ item, delivery: item.paused ? "Interrupted" as const : "Queue" as const })),
   ]);
+  const editablePrompts = $derived(session.queuedFollowUps.filter((prompt) => prompt.editable));
+  const hasEditable = $derived(editablePrompts.length > 0);
+  const controls = $derived(hasEditable ? import("./QueuedPromptControls.svelte") : undefined);
   const recoveryPending = $derived($queuedPromptRecoveryRequests[session.id] !== undefined);
   const recoveryAction = $derived(queuedPromptRecoveryAction(
     session,
@@ -42,6 +48,13 @@
     recoveryPending,
     submissionPending,
   ));
+
+  const controlsDisabled = $derived(recoveryPending || session.queuedPromptRecovery.state === "recovering"
+    || session.isCompacting || session.isForking || session.isNavigatingTree);
+
+  function updatePrompt(prompt: QueuedPromptView, action: QueuedPromptAction): void {
+    postToHost({ type: "updateQueuedPrompt", sessionId: session.id, promptId: prompt.id, action });
+  }
 
   $effect(() => {
     const currentSessionId = session.id;
@@ -183,25 +196,40 @@
         <p class="pending-reason">{recoveryAction.disabledReason}</p>
       {/if}
       {#if !pendingCollapsed}
+        {#if editablePrompts.some(item => item.deliveryUncertain)}
+          <p class="pending-reason">Delivery uncertain. Check the chat before sending again.</p>
+        {/if}
         <ol id="pending-queue-list" class="pending-list">
           {#each queuedPrompts as queued (queued.item.id)}
             {@const expanded = expandedPendingId === queued.item.id}
             {@const text = queued.item.editText ?? queued.item.text}
+            {@const prompt = queued.item}
+            {@const index = editablePrompts.findIndex(item => item.id === prompt.id)}
             <li class="pending-row">
-              <button
-                class="pending-row-button"
-                class:expanded
-                type="button"
-                aria-expanded={expanded}
-                title={text || undefined}
-                onclick={() => { expandedPendingId = expanded ? null : queued.item.id; }}
-              >
-                <span class:queued-badge-steer={queued.delivery === "Steer"} class="queued-badge">{queued.delivery}</span>
-                {#if text}<span class="queued-text">{text}</span>{/if}
-                {#if queued.item.images.length}
-                  <span class="queued-images">{queued.item.images.length} image{queued.item.images.length === 1 ? "" : "s"}</span>
-                {/if}
-              </button>
+              {#if !prompt.editing}
+                <button
+                  class="pending-row-button"
+                  class:expanded
+                  type="button"
+                  aria-expanded={expanded}
+                  title={text || undefined}
+                  onclick={() => { expandedPendingId = expanded ? null : queued.item.id; }}
+                >
+                  <span class:queued-badge-steer={queued.delivery === "Steer"} class="queued-badge">{queued.delivery}</span>
+                  {#if text}<span class="queued-text">{text}</span>{/if}
+                  {#if queued.item.images.length}
+                    <span class="queued-images">{queued.item.images.length} image{queued.item.images.length === 1 ? "" : "s"}</span>
+                  {/if}
+                </button>
+              {/if}
+              {#if prompt.editable && controls}
+                {#await controls then module}
+                  <module.default {prompt} {index} count={editablePrompts.length} streaming={session.isStreaming}
+                    {controlsDisabled} update={(action) => updatePrompt(prompt, action)} />
+                {:catch}
+                  <span class="pending-reason">Controls unavailable. Use Restore all to recover pending input.</span>
+                {/await}
+              {/if}
             </li>
           {/each}
         </ol>
@@ -284,15 +312,16 @@
 .pending-reason { margin: 0 3px 4px; color: var(--frost-muted); font-size: var(--font-size-detail); line-height: 1.35; overflow-wrap: anywhere; }
 .pending-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   max-height: min(32vh, 160px);
   overflow-y: auto;
   margin: 2px 0 0;
   padding: 0;
   list-style: none;
 }
-.pending-row { border-top: 1px solid var(--frost-border-soft); }
+.pending-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 0; border-top: 1px solid var(--frost-border-soft); }
 .pending-row-button {
-  width: 100%;
+  flex: 1 1 150px;
   display: flex;
   align-items: baseline;
   gap: 6px;

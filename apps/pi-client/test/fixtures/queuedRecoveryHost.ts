@@ -26,7 +26,7 @@ class Emitter<T> implements HostEventEmitter<T> {
 }
 
 /** Real Host/Registry/Runtime/bridge with only native services and the Pi child replaced. */
-export async function queuedRecoveryHost(runtime: "pi" | "oh-my-pi" = "pi", flags: (directory: string) => string[] = () => []) {
+export async function queuedRecoveryHost(runtime: "pi" | "oh-my-pi" = "pi", flags: (directory: string) => string[] = () => [], editableQueue = false) {
   const directory = await mkdtemp(join(tmpdir(), "frostpi-recovery-host-"));
   const errors: unknown[] = [];
   const stored = new Map<string, unknown>();
@@ -36,6 +36,7 @@ export async function queuedRecoveryHost(runtime: "pi" | "oh-my-pi" = "pi", flag
     "pi.runtimeCompatibility": runtime,
     "pi.arguments": [...flags(directory), ...(runtime === "oh-my-pi" ? ["--omp"] : [])],
     "questionTool.enabled": false,
+    "composer.editableQueue": editableQueue,
   };
   const host: ClientHost = {
     capabilities: VSCODE_CLIENT_UI_CAPABILITIES,

@@ -16,15 +16,41 @@
   } = $props();
 
   let open = $state(false);
+  let trigger: HTMLButtonElement;
+
+  function close(): void {
+    open = false;
+    trigger.focus();
+  }
+
+  function focusChoice(panel: HTMLElement): void {
+    panel.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus();
+  }
+
+  function navigate(event: KeyboardEvent): void {
+    if (event.key === "Escape" || event.key === "Tab") {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      close();
+      return;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    const option = event.currentTarget as HTMLButtonElement;
+    const neighbor = event.key === "ArrowDown" ? option.nextElementSibling : option.previousElementSibling;
+    if (neighbor instanceof HTMLButtonElement) neighbor.focus();
+  }
 
   function choose(behavior: StreamingBehavior): void {
-    open = false;
+    close();
     onselect(behavior);
   }
 </script>
 
 <div class="streaming-send">
-  {#if open}<button class="picker-scrim" type="button" aria-label="Close delivery picker" onclick={() => open = false}></button>{/if}
+  {#if open}<button class="picker-scrim" type="button" aria-label="Close delivery picker" onclick={close}></button>{/if}
   <div class="streaming-send-group">
     <button
       class="streaming-send-main"
@@ -34,9 +60,10 @@
       {disabled}
       onclick={() => onsubmit(selected)}
     >
-      <span class={`codicon ${selected === "steer" ? "codicon-zap" : "codicon-list-ordered"}`}></span>
+      {selected === "steer" ? "Steer" : "Queue"}
     </button>
     <button
+      bind:this={trigger}
       class="streaming-send-menu"
       class:active={open}
       type="button"
@@ -52,13 +79,13 @@
   </div>
 
   {#if open}
-    <div class="streaming-send-panel" role="listbox" aria-label="Streaming delivery">
-      <button type="button" role="option" aria-selected={selected === "steer"} onclick={() => choose("steer")}>
+    <div class="streaming-send-panel" use:focusChoice role="listbox" aria-label="Streaming delivery">
+      <button type="button" role="option" onkeydown={navigate} aria-selected={selected === "steer"} onclick={() => choose("steer")}>
         <span class="codicon codicon-zap" aria-hidden="true"></span>
         <span><strong>Steer</strong><small>Inject before Pi's next response</small></span>
         <span class="option-check">{#if selected === "steer"}<span class="codicon codicon-check"></span>{/if}</span>
       </button>
-      <button type="button" role="option" aria-selected={selected === "followUp"} onclick={() => choose("followUp")}>
+      <button type="button" role="option" onkeydown={navigate} aria-selected={selected === "followUp"} onclick={() => choose("followUp")}>
         <span class="codicon codicon-list-ordered" aria-hidden="true"></span>
         <span><strong>Queue</strong><small>Wait until current work finishes</small></span>
         <span class="option-check">{#if selected === "followUp"}<span class="codicon codicon-check"></span>{/if}</span>
@@ -72,15 +99,15 @@
     position: relative;
     z-index: 49;
     flex: none;
-    width: 45px;
+    width: auto;
     animation: streaming-send-in var(--motion-fast) ease-out;
   }
-  .streaming-send-group { display: flex; width: 45px; height: 27px; overflow: hidden; border-radius: 7px; }
+  .streaming-send-group { display: flex; width: auto; height: 27px; overflow: hidden; border-radius: 7px; }
   .streaming-send-group button { display: grid; place-items: center; height: 27px; padding: 0; background: var(--frost-accent); color: var(--frost-accent-text); cursor: pointer; }
   .streaming-send-group button:hover:not(:disabled) { background: var(--frost-accent-hover); }
   .streaming-send-group button:disabled { opacity: .35; cursor: default; }
-  .streaming-send-main { width: 28px; }
-  .streaming-send-menu { width: 17px; border-left: 1px solid color-mix(in srgb, var(--frost-accent-text) 24%, transparent); }
+  .streaming-send-group .streaming-send-main { padding: 0 7px; font: inherit; }
+  .streaming-send-menu { width: 24px; border-left: 1px solid color-mix(in srgb, var(--frost-accent-text) 24%, transparent); }
   .streaming-send-menu .codicon { font-size: 10px; }
   .streaming-send-panel {
     position: absolute;
@@ -116,6 +143,6 @@
   .option-check { display: grid; place-items: center; }
   @keyframes streaming-send-in {
     from { width: 0; opacity: 0; transform: translateX(5px) scale(.94); }
-    to { width: 45px; opacity: 1; transform: translateX(0) scale(1); }
+    to { width: auto; opacity: 1; transform: translateX(0) scale(1); }
   }
 </style>

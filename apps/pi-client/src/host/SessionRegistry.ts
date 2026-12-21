@@ -4,7 +4,7 @@ import { basename, normalize, resolve } from "node:path";
 
 import type { RpcExtensionUiResponse, StreamingBehavior, ThinkingLevel } from "@frostime/pi-rpc";
 
-import type { WebviewImageInput } from "../shared/bridge/webviewToHost.js";
+import type { QueuedPromptAction, WebviewImageInput } from "../shared/bridge/webviewToHost.js";
 import type { QuestionDraftSubmission } from "../shared/question-tool/questionToolProtocol.js";
 import type { SessionRuntimeStatus, SessionSummaryView, SessionViewModel, WorkspaceViewModel } from "../shared/model/sessionViewModel.js";
 import { sameCanonicalPath } from "../core/_shared/canonicalPath.js";
@@ -635,6 +635,19 @@ export class SessionRegistry {
         }
       }
     });
+  }
+
+  async updateQueuedPrompt(sessionId: string, promptId: string, action: QueuedPromptAction): Promise<void> {
+    this.#assertSessionOutsideFork(sessionId);
+    const runtime = this.#requireRuntime(sessionId);
+    if (action.kind === "steer") {
+      await this.#startJobs.get(runtime.id);
+      await this.#ensureRunning(runtime);
+      // A ready process can still be restoring its persisted conversation.
+      await this.#historyJobs.get(runtime.id)?.catch(() => undefined);
+    }
+    await runtime.updateQueuedPrompt(promptId, action);
+    await this.#persistenceQueue;
   }
 
   async restoreQueuedPrompts(sessionId: string, requestId?: string) {

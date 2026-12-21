@@ -233,6 +233,16 @@ export class ConversationProjection {
     return id;
   }
 
+  enqueuePreservedSteer(prompt: QueuedPromptView): string {
+    const native = { ...prompt, delivery: "steer" as const };
+    delete native.editable;
+    delete native.paused;
+    delete native.deliveryUncertain;
+    this.#queuedSteers = [...this.#queuedSteers, native];
+    this.#markContentChanged();
+    return native.id;
+  }
+
   tagQueuedSubmission(id: string, sourceRequestId?: string): void {
     if (!sourceRequestId) return;
     this.#queuedSteers = this.#queuedSteers.map((prompt) => prompt.id === id ? { ...prompt, sourceRequestId } : prompt);
@@ -262,7 +272,7 @@ export class ConversationProjection {
   }
 
   hasPromotableQueuedPrompts(): boolean {
-    const promotable = (item: QueuedPromptView) => !item.paused && !this.#localOnlyQueuedIds.has(item.id);
+    const promotable = (item: QueuedPromptView) => !item.editable && !item.paused && !this.#localOnlyQueuedIds.has(item.id);
     return this.#queuedSteers.some(promotable) || this.#queuedFollowUps.some(promotable);
   }
 
@@ -1003,7 +1013,7 @@ export class ConversationProjection {
       this.#queuedSteers = this.#queuedSteers.filter((item) => item !== steer);
       return steer;
     }
-    const followUp = this.#queuedFollowUps.find((item) => !item.paused && !this.#localOnlyQueuedIds.has(item.id));
+    const followUp = this.#queuedFollowUps.find((item) => !item.editable && !item.paused && !this.#localOnlyQueuedIds.has(item.id));
     if (followUp) this.#queuedFollowUps = this.#queuedFollowUps.filter((item) => item !== followUp);
     return followUp;
   }

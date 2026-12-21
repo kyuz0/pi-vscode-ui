@@ -40,6 +40,8 @@ Tool-image requests identify the displayed Session, tool and current image refer
 - **Oversized Desktop recovery settlement:** A recovery result exceeding Desktop's 32 MiB wire limit must still settle its correlated request: drop returned images with a warning if text fits, otherwise return a small correlated failure—never drop silently, show an unrelated toast, or auto-retry (queue mutation may already have committed).
 - **Panel submission rollback window:** Panel submission snapshots and clears the authoritative draft; if the tab closes before resolution, Host authority continues only for that pending recovery window so newer Sidebar edits suppress rollback. Session removal or Host disposal releases all cached handoff state.
 
+`updateQueuedPrompt` addresses one editable message by Session and prompt id. Host validates the action and rejects stale ids or native rows. Edit drafts do not submit input.
+
 Submission receipts retain text, images and the originating request id in workspace storage before the cleared draft is saved. A receipt remains until runtime admission is persisted or the failure has a recoverable destination. After host restart, unconfirmed receipts become paused input under the same Session without starting Pi; the request id prevents duplicate restoration when a queued owner was already saved.
 
 Voice-input requests authorize only transient audio for the Session displayed by the originating connection. The host owns endpoint, model and language selection; a request cannot supply a destination or credential. Cancellation and disposal revoke that connection's operation, and the presentation rechecks its draft ownership and revision before inserting returned text.

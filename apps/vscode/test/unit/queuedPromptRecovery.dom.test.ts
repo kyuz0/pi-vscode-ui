@@ -133,6 +133,22 @@ function mergeResult(requestId: string, text: string, sessionId = "session"): Ho
 }
 
 describe("pending message recovery entry", () => {
+  it("offers Steer only for editable rows and Send now after Stop", async () => {
+    const local: QueuedPromptView = { ...queuedPrompt("local", "unsent"), editable: true };
+    const active = session("session", { queued: [local, queuedPrompt("native", "in Pi")] });
+    presentationStore.set(presentation("sidebar", active));
+    const view = render(ClientApp, { props: { localComposerCommands: stubCommands } });
+    await fireEvent.click(await view.findByRole("button", { name: "Steer" }));
+    expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({
+      type: "updateQueuedPrompt", promptId: "local", action: { kind: "steer" },
+    }));
+    presentationStore.set(presentation("sidebar", {
+      ...active, isStreaming: false, queuedFollowUps: [{ ...local, paused: true }],
+    }));
+    await tick();
+    expect(view.getByRole("button", { name: "Send now" })).toBeTruthy();
+  });
+
   it("sends one correlated restore request from the pending group", async () => {
     presentationStore.set(presentation("sidebar", session()));
     const view = render(ClientApp, { props: { localComposerCommands: stubCommands } });

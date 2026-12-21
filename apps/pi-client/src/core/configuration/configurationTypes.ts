@@ -9,6 +9,7 @@ export interface FrostPiConfiguration {
   piArguments: string[];
   startSessionOnOpen: boolean;
   sendOnEnter: boolean;
+  editableQueue?: boolean;
   streamingBehavior: StreamingBehavior;
   collapseTurnTrace: boolean;
   collapseRunningTurnTrace: boolean;
