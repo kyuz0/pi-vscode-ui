@@ -28,7 +28,7 @@ describe("FrostPi configuration reading", () => {
       runtimeCompatibility: "pi",
       piArguments: [],
       startSessionOnOpen: true,
-      sendOnEnter: false, streamingBehavior: "followUp",
+      sendOnEnter: false, editableQueue: false, streamingBehavior: "followUp",
       collapseTurnTrace: true, collapseRunningTurnTrace: true,
       questionToolEnabled: false,
       maxImageBytes: 10 * 1024 * 1024,

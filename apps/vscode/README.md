@@ -58,7 +58,7 @@ FrostPi keeps Pi's functional workflows available from the GUI:
 - Switch provider/model and select only thinking levels supported by the active model's Pi metadata.
 - Read Pi's assembled system prompt from **Session actions → View system prompt**.
 - Resume sessions and use Pi's native `/compact` and session-summary behavior.
-- While Pi is running, choose **Queue** to follow up after the current work or **Steer** to guide the active run. Use **Restore all** to bring pending input back to the composer for editing.
+- While Pi is running, choose **Queue** to follow up after the current work or **Steer** to guide the active run. Use **Restore all** to bring pending input back to the composer for editing. Enable `frostpi.composer.editableQueue` to edit, reorder, remove or steer individual follow-ups. FrostPi then submits them one at a time after each run. Leave it off for native Pi batching and extensions that inspect the queue.
 - Render rich Markdown including Mermaid, compaction records, branch summaries, and Pi extension custom messages.
 - Display PNG, JPEG, WebP, GIF, AVIF, BMP, and SVG image data in conversations. Local and remote image references stay as placeholders. Message attachments open in the image viewer.
 - Review command output and tool details; open files and Git-base diffs in native VS Code editors.

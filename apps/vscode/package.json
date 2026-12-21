@@ -332,6 +332,12 @@
           "scope": "resource",
           "description": "Send the prompt with Enter instead of inserting a newline. Shift+Enter inserts a newline. Ctrl+Enter or Cmd+Enter sends in either mode."
         },
+        "frostpi.composer.editableQueue": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "description": "Keep follow-ups in FrostPi so you can edit, move or steer them. Each starts a separate Pi run after the previous one finishes. Turn this off for extensions that rely on Pi's native follow-up queue."
+        },
         "frostpi.composer.streamingBehavior": {
           "type": "string",
           "enum": [

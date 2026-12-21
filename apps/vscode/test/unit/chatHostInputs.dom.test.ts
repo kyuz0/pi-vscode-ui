@@ -354,7 +354,17 @@ describe("explicit Composer host inputs", () => {
       session: { ...session(), composerSendOnEnter: sendOnEnter, isStreaming: true, status: "running" },
     });
     expect(view.getByRole("button", { name: "Send as Steer" }).title).toBe(`Send as Steer (${shortcut})`);
-    await fireEvent.click(view.getByRole("button", { name: "Choose streaming delivery" }));
+    const trigger = view.getByRole("button", { name: "Choose streaming delivery" });
+    await fireEvent.click(trigger);
+    const steer = view.getByRole("option", { name: /Steer/ });
+    expect(document.activeElement).toBe(steer);
+    await fireEvent.keyDown(steer, { key: "ArrowDown" });
+    const queue = view.getByRole("option", { name: /Queue/ });
+    expect(document.activeElement).toBe(queue);
+    await fireEvent.keyDown(queue, { key: "Escape" });
+    expect(document.activeElement).toBe(trigger);
+    expect(view.queryByRole("listbox", { name: "Streaming delivery" })).toBeNull();
+    await fireEvent.click(trigger);
     await fireEvent.click(view.getByRole("option", { name: /Queue/ }));
     expect(view.getByRole("button", { name: "Send as Queue" }).title).toBe(`Send as Queue (${shortcut})`);
   });

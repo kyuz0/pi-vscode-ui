@@ -7,6 +7,7 @@ export const frostPiSettingDefaults = {
   "session.startOnOpen": true,
   "session.closeWithEditorTab": false,
   "composer.sendOnEnter": false,
+  "composer.editableQueue": false,
   "composer.streamingBehavior": "followUp",
   "conversation.collapseTurnTrace": true,
   "conversation.collapseRunningTurnTrace": true,

@@ -17,14 +17,14 @@ import {
   type ThinkingLevel,
 } from "@frostime/pi-rpc";
 
-import type { WebviewImageInput } from "../../shared/bridge/webviewToHost.js";
+import type { QueuedPromptAction, WebviewImageInput } from "../../shared/bridge/webviewToHost.js";
 import type { QuestionDraftSubmission } from "../../shared/question-tool/questionToolProtocol.js";
 import type { AgentTurnView, ImageAttachmentView, QueuedPromptView } from "../../shared/model/conversationModel.js";
 import type { ComposerSeedView, SessionViewModel } from "../../shared/model/sessionViewModel.js";
 import type { QueuedPromptRecoveryOutcome } from "../../shared/model/queuedPromptRecoveryModel.js";
 import { canonicalPath } from "../_shared/canonicalPath.js";
 import { cacheMissNoticesEnabled, loadPiSettings } from "../_shared/pi-settings/loadPiSettings.js";
-import { normalizeImageAttachments, validateProjectedImageAttachments } from "../attachments/normalizeImageAttachment.js";
+import { normalizeImageAttachments, projectedImageInput, validateProjectedImageAttachments } from "../attachments/normalizeImageAttachment.js";
 import type { FrostPiConfiguration } from "../configuration/configurationTypes.js";
 import { assistantCacheHitPercent } from "../conversation/cacheMissDetection.js";
 import { ConversationProjection } from "../conversation/ConversationProjection.js";
@@ -110,6 +110,9 @@ export class SessionRuntime {
   readonly #recoveryTransfers = new Map<string, QueuedPromptView[]>();
   /** Counts `agent_start` events, so a state read before the latest one is known to be stale. */
   #agentStarts = 0;
+  // Editing can hold a follow-up across settlement. Only resume after Pi confirms idle.
+  #followUpReady = false;
+  #dispatchingQueuedPrompt: QueuedPromptView | null = null;
   #heldForCompaction: HeldQueuedPrompt[] = [];
   #compactionReason: string | null = null;
   readonly #compactionStartWaiters = new Set<() => void>();
@@ -237,6 +240,8 @@ export class SessionRuntime {
     this.#api = null;
     this.#ompPrompts = null;
     this.#queuedPromptRecovery = null;
+    this.#followUpReady = false;
+    this.#dispatchingQueuedPrompt = null;
     this.#extensionUi = null;
     this.#historyEventBuffer = null;
     this.#entries.reset();
@@ -328,7 +333,7 @@ export class SessionRuntime {
     // compaction inside a run; otherwise an idle-gap appendUserPrompt can steal the next agent_start.
     const hasPromotableQueued = this.#conversation.hasPromotableQueuedPrompts();
     const queuePrompt = !extensionCommand
-      && (options.forceQueue === true || this.view.isStreaming || hasPromotableQueued || this.view.isCompacting);
+      && (options.forceQueue === true || this.view.isStreaming || this.#dispatchingQueuedPrompt || hasPromotableQueued || this.view.isCompacting);
 
     if (queuePrompt) {
       const recovery = this.#queuedPromptRecovery;
@@ -340,11 +345,13 @@ export class SessionRuntime {
         this.#notifyChange();
         return;
       }
+      const editable = !ompPrompts && configuration.editableQueue && streamingBehavior === "followUp";
       const queuedId = streamingBehavior === "steer"
         ? this.#conversation.enqueueSteer(message, images)
-        : this.#conversation.enqueueFollowUp(message, images);
+        : this.#conversation.enqueueFollowUp(message, images, Date.now(), editable);
       this.#conversation.tagQueuedSubmission(queuedId, sourceRequestId);
       this.#notifyChange();
+      if (editable) return;
       try {
         await recovery.admitQueuedPrompt(() => api.prompt(message, {
           ...(normalizedImages.length ? { images: normalizedImages } : {}),
@@ -478,6 +485,122 @@ export class SessionRuntime {
     }
   }
 
+  async updateQueuedPrompt(id: string, action: QueuedPromptAction): Promise<void> {
+    if (((this.#abortInFlight || this.view.isCompacting || this.#flushingHeldPrompts) && action.kind === "steer") || (this.view.queuedPromptRecovery.state === "recovering" && action.kind !== "editDraft")) {
+      throw new Error("Wait for the session to finish its current operation.");
+    }
+    const prompts = this.#editableFollowUps();
+    const index = prompts.findIndex((prompt) => prompt.id === id);
+    const prompt = prompts[index];
+    if (!prompt) throw new Error("This message has already left the queue.");
+    switch (action.kind) {
+      case "startEdit":
+        prompts[index] = { ...prompt, editing: true };
+        break;
+      case "cancelEdit": {
+        const updated = { ...prompt, editing: false };
+        delete updated.editText;
+        prompts[index] = updated;
+        break;
+      }
+      case "editDraft":
+        prompts[index] = { ...prompt, editing: true, editText: action.text };
+        break;
+      case "edit": {
+        const text = normalizePiSlashPrompt(action.text);
+        if (!text && prompt.images.length === 0) throw new Error("A queued message needs text or an image.");
+        const updated = { ...prompt, text, editing: false };
+        delete updated.editText;
+        prompts[index] = updated;
+        break;
+      }
+      case "move": {
+        const target = index + (action.direction === "up" ? -1 : 1);
+        const neighbor = prompts[target];
+        if (!neighbor) return;
+        prompts[target] = prompt;
+        prompts[index] = neighbor;
+        break;
+      }
+      case "remove":
+        prompts.splice(index, 1);
+        break;
+      case "steer":
+        if (prompt.editing) throw new Error("Finish editing this message before sending it.");
+        this.#assertPromptDeliveryAvailable();
+        if (this.#dispatchingQueuedPrompt) throw new Error("Wait for the current queued message to send.");
+        await this.#deliverQueuedPrompt(prompt, this.view.isStreaming);
+        return;
+    }
+    this.#conversation.replaceEditableFollowUps(prompts);
+    this.#notifyChange();
+    if (action.kind !== "startEdit" && action.kind !== "editDraft") this.#dispatchNextFollowUp();
+  }
+
+  #editableFollowUps(): QueuedPromptView[] {
+    return this.#conversation.read().queuedFollowUps.filter((prompt) => prompt.editable);
+  }
+
+  async #deliverQueuedPrompt(prompt: QueuedPromptView, steer: boolean): Promise<void> {
+    const api = this.#requireApi();
+    const recovery = this.#queuedPromptRecovery;
+    const version = this.#lifecycleVersion;
+    const queueGeneration = this.#queueGeneration;
+    const images = prompt.images.map(projectedImageInput);
+    const normalizedImages = normalizeImageAttachments(images, this.#configurationProvider().maxImageBytes);
+    const index = this.#editableFollowUps().findIndex((item) => item.id === prompt.id);
+    this.#followUpReady = false;
+    this.#dispatchingQueuedPrompt = prompt;
+    this.#conversation.removeQueuedPrompt(prompt.id);
+    const submittedId = steer
+      ? this.#conversation.enqueuePreservedSteer(prompt)
+      : this.#conversation.appendUserPrompt(prompt.text, images, prompt.timestamp);
+    if (!steer) this.#unconfirmedPrompts.set(submittedId, prompt);
+    this.#notifyChange();
+    try {
+      const submit = () => api.prompt(prompt.text, {
+        images: normalizedImages,
+        ...(steer ? { streamingBehavior: "steer" as const } : {}),
+      });
+      await (recovery ? recovery.admitQueuedPrompt(submit) : submit());
+    } catch (error) {
+      if (version !== this.#lifecycleVersion || queueGeneration !== this.#queueGeneration || this.view.status === "failed") return;
+      this.#followUpReady = false;
+      if (steer) {
+        if (this.#conversation.hasQueuedPrompt(submittedId)) {
+          const otherNative = this.view.queuedSteers.some((item) => item.id !== submittedId)
+            || this.#conversation.unconfirmedNativePrompts.length > 0;
+          this.#conversation.pauseQueuedPrompts();
+          this.#nativeQueueNeedsRestart ||= otherNative
+            || !(error instanceof PiRpcCommandError && error.reason === "rejected");
+        }
+      } else {
+        this.#conversation.completeTurn(submittedId, "error");
+        this.#conversation.pauseQueuedPrompts();
+      }
+      if (!steer && this.#unconfirmedPrompts.delete(submittedId)) this.#conversation.preserveQueuedPrompt(prompt, index);
+      this.#conversation.appendNotice(`Delivery was not confirmed. The message is preserved in Pending; review the conversation before sending it again. ${errorMessage(error)}`, "error");
+      this.#notifyChange();
+    } finally {
+      if (version === this.#lifecycleVersion) {
+        this.#dispatchingQueuedPrompt = null;
+        this.#dispatchNextFollowUp();
+      }
+    }
+  }
+
+  #dispatchNextFollowUp(): void {
+    if (!this.#followUpReady || this.#dispatchingQueuedPrompt || this.#abortRequested || this.#abortInFlight || this.#nativeQueueNeedsRestart || this.view.isStreaming || this.#conversation.hasPromotableQueuedPrompts() || this.#unconfirmedPrompts.size || this.#flushingHeldPrompts
+      || this.#viewState.queueRecoveryAvailability() !== "ready" || this.view.queuedPromptRecovery.state === "recovering") return;
+    const next = this.#editableFollowUps().find((prompt) => !prompt.paused);
+    if (next && !next.editing) void this.#deliverQueuedPrompt(next, false).catch(() => {
+      this.#followUpReady = false;
+      this.#conversation.pauseQueuedPrompts();
+      this.#conversation.appendNotice("Could not send the next queued message. Review its attachments and try again.", "error");
+      this.#notifyChange();
+    });
+  }
+
   async restoreQueuedPrompts(requestId: string = randomUUID()): Promise<QueuedPromptRecoveryOutcome> {
     if (this.#abortInFlight) throw new Error("Wait for Stop to finish. Pending messages are being preserved.");
     if (!this.#queuedPromptRecovery) throw new Error("The session is not available for pending-message recovery.");
@@ -587,6 +710,7 @@ export class SessionRuntime {
         || (this.#nativeQueueNeedsRestart && prompt.deliveryUncertain))].filter(prompt => !heldIds.has(prompt.id));
     const nativePending = this.#nativeQueueNeedsRestart || nativePrompts.length > 0;
     this.#queueGeneration += 1;
+    this.#followUpReady = false;
     this.#abortRequested = true;
     recovery?.pauseAdmissions();
     this.#preservePendingPrompts();
@@ -1388,6 +1512,7 @@ export class SessionRuntime {
       }
     }
     if (event.type === "agent_start") {
+      this.#followUpReady = false;
       this.#agentStarts += 1;
       this.#abortRequested = false;
       this.#startLiveStatsRefresh();
@@ -1396,10 +1521,13 @@ export class SessionRuntime {
       this.#abortRequested = false;
       this.#stopLiveStatsRefresh();
       const settledTurn = settlingTurnId ? conversationTurns(this.view).find((turn) => turn.id === settlingTurnId) : undefined;
-      if (!abortRequested && (settledTurn?.status === "completed" || settledTurn?.status === "error")) {
+      const completed = !abortRequested && settledTurn?.status === "completed";
+      const queued = this.#editableFollowUps().some(prompt => !prompt.paused);
+      if (queued && !completed) this.#conversation.pauseQueuedPrompts();
+      if (!(completed && queued) && !abortRequested && (settledTurn?.status === "completed" || settledTurn?.status === "error")) {
         this.#hooks.onAgentRunSettled?.(this, settledTurn.status);
       }
-      void this.#refreshAfterSettled();
+      void this.#refreshAfterSettled(completed && queued);
     }
     if (event.type === "compaction_start") {
       this.#compactionReason = typeof event.reason === "string" ? event.reason : null;
@@ -1472,7 +1600,7 @@ export class SessionRuntime {
     this.#scheduleLiveStatsRefresh();
   }
 
-  async #refreshAfterSettled(): Promise<void> {
+  async #refreshAfterSettled(continueQueue: boolean): Promise<void> {
     const api = this.#api;
     if (!api) return;
     const startsBefore = this.#agentStarts;
@@ -1492,6 +1620,11 @@ export class SessionRuntime {
       this.#reportEntryRefreshFailure("Failed to reconcile Pi session entries", error);
     });
     if (this.#disposed || api !== this.#api) return;
+    // Only the refresh for the latest settled run can start a local follow-up.
+    if (continueQueue && startsBefore === this.#agentStarts && state && !state.isStreaming && (state.pendingMessageCount ?? 0) === 0) {
+      this.#followUpReady = true;
+      this.#dispatchNextFollowUp();
+    }
     this.#notifyChange();
   }
 

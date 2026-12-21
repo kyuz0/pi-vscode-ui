@@ -19,6 +19,84 @@ describe("production draft persistence ownership", () => {
   const image = { id: "image", name: "pixel.png", mimeType: "image/png" as const, size: 68,
     data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7nkAAAAASUVORK5CYII=" };
 
+  it("edits, moves and steers one local follow-up with its image, then drains the others in order", async () => {
+    const fixture = await queuedRecoveryHost("pi", dir => ["--recovery-release", join(dir, "release")], true);
+    const { registry, sessionId } = fixture;
+    const sent = vi.spyOn(PiRpcApi.prototype, "prompt");
+    const view = () => registry.sessionView(sessionId)!;
+    try {
+      await registry.sendPrompt(sessionId, "active", []);
+      await registry.sendPrompt(sessionId, "last", [], "followUp");
+      await registry.sendPrompt(sessionId, "draft", [image], "followUp");
+      await registry.sendPrompt(sessionId, "next", [], "followUp");
+      const [, draft, next] = view().queuedFollowUps;
+      if (!draft || !next) throw new Error("Expected three queued messages");
+      expect(sent).toHaveBeenCalledTimes(1);
+      await registry.updateQueuedPrompt(sessionId, draft.id, { kind: "edit", text: "urgent" });
+      await registry.updateQueuedPrompt(sessionId, draft.id, { kind: "steer" });
+      await expect(registry.updateQueuedPrompt(sessionId, draft.id, { kind: "steer" })).rejects.toThrow(/left the queue/);
+      expect(sent).toHaveBeenLastCalledWith("urgent", expect.objectContaining({
+        streamingBehavior: "steer", images: [expect.objectContaining({ data: image.data })],
+      }));
+      await registry.updateQueuedPrompt(sessionId, next.id, { kind: "move", direction: "up" });
+      await writeFile(join(fixture.directory, "release"), "1");
+      await vi.waitFor(() => {
+        expect(sent.mock.calls.map(([text]) => text)).toEqual(["active", "urgent", "next", "last"]);
+        expect(view().isStreaming).toBe(false);
+        expect(view().queuedFollowUps).toEqual([]);
+        expect(view().queuedSteers).toEqual([]);
+      }, { timeout: 5000 });
+    } finally {
+      sent.mockRestore();
+      await fixture.dispose();
+    }
+  });
+
+  it("keeps unsaved edits and images through Stop until an explicit send", async () => {
+    const fixture = await queuedRecoveryHost("pi", () => [], true);
+    const { registry, sessionId } = fixture;
+    const sent = vi.spyOn(PiRpcApi.prototype, "prompt");
+    try {
+      await registry.sendPrompt(sessionId, "active", []);
+      await registry.sendPrompt(sessionId, "original", [image], "followUp");
+      const [pending] = registry.sessionView(sessionId)!.queuedFollowUps;
+      if (!pending) throw new Error("Expected the queued image");
+      await registry.updateQueuedPrompt(sessionId, pending.id, { kind: "editDraft", text: "revised" });
+      await registry.abort(sessionId);
+      expect(registry.sessionView(sessionId)?.queuedFollowUps).toMatchObject([{
+        id: pending.id, paused: true, editText: "revised", images: pending.images,
+      }]);
+      await registry.updateQueuedPrompt(sessionId, pending.id, { kind: "edit", text: "revised" });
+      expect(sent).toHaveBeenCalledTimes(1);
+      await registry.updateQueuedPrompt(sessionId, pending.id, { kind: "steer" });
+      expect(sent.mock.calls.map(([text]) => text)).toEqual(["active", "revised"]);
+      expect(sent.mock.calls[1]?.[1]?.streamingBehavior).toBeUndefined();
+    } finally {
+      sent.mockRestore();
+      await fixture.dispose();
+    }
+  });
+
+  it("pauses the queue on delivery failure without retrying or losing attachments", async () => {
+    const fixture = await queuedRecoveryHost("pi", dir => ["--recovery-release", join(dir, "release")], true);
+    const { registry, sessionId } = fixture;
+    const sent = vi.spyOn(PiRpcApi.prototype, "prompt");
+    try {
+      await registry.sendPrompt(sessionId, "active", []);
+      await registry.sendPrompt(sessionId, "reject-manual", [image], "followUp");
+      await registry.sendPrompt(sessionId, "later", [], "followUp");
+      await writeFile(join(fixture.directory, "release"), "1");
+      await vi.waitFor(() => expect(registry.sessionView(sessionId)?.queuedFollowUps).toMatchObject([
+        { text: "reject-manual", images: [{ dataUrl: "data:image/png;base64," + image.data }], paused: true },
+        { text: "later", paused: true },
+      ]));
+      expect(sent.mock.calls.map(([text]) => text)).toEqual(["active", "reject-manual"]);
+    } finally {
+      sent.mockRestore();
+      await fixture.dispose();
+    }
+  });
+
   it("restores every original pending message in order when the receiving draft rejects recovery", async () => {
     const fixture = await queuedRecoveryHost();
     try {
