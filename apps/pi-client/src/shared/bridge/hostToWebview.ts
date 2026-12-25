@@ -2,7 +2,8 @@ import type { ProviderUsageDescriptor, ProviderUsageResult } from "@frostime/pro
 import type { ChatTypographyView } from "../model/chatTypography.js";
 import type { ComposerDraftView, ComposerTextCheckpoint } from "../model/composerDraftModel.js";
 import type { SubagentTranscriptView } from "../model/extensionUiModel.js";
-import type { ConversationItemView } from "../model/conversationModel.js";
+import type { AgentTurnItemView, AgentTurnView, ConversationItemView } from "../model/conversationModel.js";
+import type { SessionContextInspectResult } from "../model/sessionContextModel.js";
 import type { SessionViewModel } from "../model/sessionViewModel.js";
 import type { QueuedPromptRecoveryOutcome } from "../model/queuedPromptRecoveryModel.js";
 import type { WebviewPresentationView } from "../model/webviewPresentationModel.js";
@@ -31,10 +32,25 @@ export interface CollectionDelta<T> {
   items: T[];
 }
 
+/** A changed turn the Webview already has: its own fields and only its changed items. */
+export interface TurnPatch {
+  turn: Omit<AgentTurnView, "items">;
+  items: CollectionDelta<AgentTurnItemView>;
+}
+
+/**
+ * Conversation items as a collection delta. In `upsert` mode a changed turn the Webview
+ * already has arrives as a patch instead of in `items`, so a running turn with many steps
+ * does not resend, and the Webview does not render again, the steps that did not change.
+ */
+export interface ConversationDelta extends CollectionDelta<ConversationItemView> {
+  turnPatches?: TurnPatch[];
+}
+
 export interface PresentationDeltaView extends Omit<WebviewPresentationView, "displayedSession"> {
   displayedSession: {
     base: SessionBaseView;
-    conversationItems: CollectionDelta<ConversationItemView>;
+    conversationItems: ConversationDelta;
   } | null;
 }
 
@@ -80,6 +96,7 @@ export type HostToWebviewPayload =
       error?: string;
     }
   | { type: "workspaceFileSuggestions"; requestId: string; items: WorkspaceFileCandidateView[]; specials?: EditorMentionSpecialView[]; error?: string }
+  | { type: "sessionContextResult"; requestId: string; sessionId: string; result: SessionContextInspectResult }
   | { type: "toast"; level: "info" | "warning" | "error"; message: string };
 
 export type HostToWebviewMessage = HostToWebviewPayload & { bridgeVersion: string };

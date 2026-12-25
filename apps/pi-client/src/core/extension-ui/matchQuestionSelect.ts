@@ -7,8 +7,25 @@ import { sanitizeExtensionUiText } from "./sanitizeExtensionUiText.js";
 
 const recommendation = " (Recommended)";
 
+const deferredQuestionHeading = /^Answer when ready \[([0-9a-f-]{36})\]\n/;
+export const deferredQuestionStatus = "rpiv-deferred-question-dialog";
+
+// RPIV pairs a one-use status ticket with the next dialog. Text alone never
+// changes whether an ordinary RPC request is cancelled.
+export function matchDeferredQuestion(request: RpcExtensionUiRequest, ticket?: string) {
+  if (!ticket || (request.method !== "select" && request.method !== "input")) return;
+  const heading = deferredQuestionHeading.exec(request.title ?? "");
+  if (!heading || heading[1] !== ticket) return;
+  const title = request.title?.slice(heading[0].length);
+  return {
+    id: ticket,
+    title,
+    questionSelect: request.method === "select" ? projectDeferredQuestionSelect(title, request.options) : undefined,
+  };
+}
+
 /** Deferred questions can be restored before their original tool entry is loaded. */
-export function projectDeferredQuestionSelect(title?: string, options?: readonly string[]): QuestionSelectView | undefined {
+function projectDeferredQuestionSelect(title?: string, options?: readonly string[]): QuestionSelectView | undefined {
   if (!title || !options || options.length < 3) return;
   const [heading, ...preview] = title.split("\n\n--- ");
   const match = /^\[([^\]\n]+)\] (.+)$/s.exec(heading ?? "");

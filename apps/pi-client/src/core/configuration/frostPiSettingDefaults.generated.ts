@@ -26,5 +26,6 @@ export const frostPiSettingDefaults = {
   "voiceInput.model": "",
   "voiceInput.language": "",
   "voiceInput.maxRecordingSeconds": 600,
-  "voiceInput.provider": "custom"
+  "voiceInput.provider": "custom",
+  "composer.fileMentions.indexCache": false
 } as const;

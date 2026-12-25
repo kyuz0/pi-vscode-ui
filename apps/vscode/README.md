@@ -56,7 +56,6 @@ FrostPi keeps Pi's functional workflows available from the GUI:
 - Use `/` completion for Pi extension commands, prompt templates, skills, and FrostPi-local actions.
 - Use `@Selection`, `@CurrentFile`, and workspace paths as explicit prompt references.
 - Switch provider/model and select only thinking levels supported by the active model's Pi metadata.
-- Read Pi's assembled system prompt from **Session actions → View system prompt**.
 - Resume sessions and use Pi's native `/compact` and session-summary behavior.
 - While Pi is running, choose **Queue** to follow up after the current work or **Steer** to guide the active run. Use **Restore all** to bring pending input back to the composer for editing. Enable `frostpi.composer.editableQueue` to edit, reorder, remove or steer individual follow-ups. FrostPi then submits them one at a time after each run. Leave it off for native Pi batching and extensions that inspect the queue.
 - Render rich Markdown including Mermaid, compaction records, branch summaries, and Pi extension custom messages.
@@ -174,6 +173,10 @@ FrostPi answers a few slash commands itself; they take precedence over a Pi exte
 
 `/new` and `/reload` need Pi. With the `oh-my-pi` compatibility profile FrostPi does not offer them and passes such text to the runtime unchanged.
 
+### Session context inspector
+
+Use **Inspect context** in the footer context popover (or choose **Inspect session context** from the session menu) to inspect the running Pi session's system prompt, registered tools, and loaded skills in a read-only overlay.
+
 ### Pi Session Tree and Fork
 
 FrostPi exposes Pi's session-tree workflow as graphical conversation controls:
@@ -232,6 +235,7 @@ Proxy usernames and passwords are stored in VS Code SecretStorage instead of `se
 - `frostpi.composer.fileMentions.respectSearchExclude`
 - `frostpi.composer.fileMentions.respectIgnoreFiles`
 - `frostpi.composer.fileMentions.followSymlinks`
+- `frostpi.composer.fileMentions.indexCache`
 - `frostpi.attachments.maxImageBytes`
 - `frostpi.questionTool.enabled`
 - `frostpi.network.proxy.mode`

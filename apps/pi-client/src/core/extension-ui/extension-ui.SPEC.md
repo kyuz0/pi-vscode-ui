@@ -15,7 +15,7 @@ updated: 2026-12-10
 ## Blocking methods
 
 - **Single-response ownership (`ExtensionUiCoordinator`):** Pending `select`, `confirm`, `input`, and `editor` cards belong strictly to the emitting Session and are keyed by RPC request id. Cards cannot migrate between Sessions, produce at most one `extension_ui_response`, cannot be answered after removal, and are never auto-confirmed.
-- **Timeout vs termination asymmetry:** When Pi supplies a timeout, Pi owns the default resolution—FrostPi removes the expired card and sends **no** late cancellation or value. Stopping, closing, or aborting a Session must explicitly send `{ cancelled: true }` for each still-pending request before terminating the child.
+- **Timeout vs termination asymmetry:** When Pi supplies a timeout, Pi owns the default resolution—FrostPi removes the expired card and sends **no** late cancellation or value. Stopping, closing, or aborting a Session must explicitly send `{ cancelled: true }` for each pending blocking request before terminating the child. See the deferred RPIV exception below.
 
 Long titles use the standard disclosure. Expanding a title keeps the current response and never answers the request.
 
@@ -26,8 +26,6 @@ When a select uniquely matches a running `ask_user_question` call, its choices u
 - **Strict promotion gate (`QuestionToolExtensionBridge`):** An `input` request is promoted to Question UI **only** after versioned marker, per-runtime random token, request-file path/identity, byte limit, and schema all validate. Any other `input` stays a standard card.
 - **Single pending owner:** Question requests share `ExtensionUiCoordinator`'s pending lifecycle and cancel/abort/stop/close path; do not introduce a second pending-response owner, response file, watcher, or polling loop. A Pi restart cancels pending requests and recreates the per-runtime temporary directory.
 
-**View system prompt** runs the bundled inspection command against the displayed idle Pi session. Pi supplies its current assembled prompt through `getSystemPrompt()` and sends it to the standard scrollable select card with a single Close option. The prompt is kept in the pending UI request until dismissal and is never added to conversation history by the viewer.
-
 A Webview remount restores Host-owned pending requests but not unsubmitted drafts. A Pi process restart cancels pending requests and creates a new token and temporary directory. Configuration changes never interrupt a running process; session state exposes when restart is required.
 
 ## Deferred RPIV questionnaires
@@ -35,8 +33,14 @@ A Webview remount restores Host-owned pending requests but not unsubmitted draft
 **Answer when ready** remains available after stopping a turn. RPIV saves the
 question in the active Pi session and reopens it on restart. The host accepts
 the deferred marker only with the matching extension status event and replaces
-the old dialog with the fresh RPC request.
+the old dialog with the fresh RPC request. The status applies to one dialog
+and expires on abort. On close the host drops that deferred dialog without
+sending a cancellation that would discard the saved question.
 
+Keep the RPIV wire format in `matchQuestionSelect.ts` and the rich choices in
+`QuestionChoices.svelte`. Unmatched options remain plain RPC strings. Both
+paths send the original option back to Pi. Long prompts and the read-only
+session context inspector use the upstream implementations.
 
 ## Session-local output & unsupported TUI
 

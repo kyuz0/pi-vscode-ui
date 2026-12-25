@@ -45,13 +45,19 @@ describe("Pi session startup and conversation history", () => {
 
   it("preserves a visible conversation and its missing-file error even when forced RPC history would be empty", async () => {
     const dir = await mkdtemp(join(tmpdir(), "frostpi-missing-saved-history-"));
+    let startupPublished = false;
     const runtime = new SessionRuntime("saved-history", dir, "Saved conversation", () => runtimeConfiguration(streamingFixture),
-      noProxyCredentials(), { error: vi.fn(), info: vi.fn() }, { onChange: vi.fn(), onEditorText: vi.fn() }, host);
+      noProxyCredentials(), { error: vi.fn(), info: vi.fn() }, { onChange: (session) => {
+        if (session.view.commands.some((command) => command.name === "echo")) startupPublished = true;
+      }, onEditorText: vi.fn() }, host);
     runtimes.push(runtime);
     await runtime.start();
+    // Finish startup's own entry refresh before the empty history mock can intercept it.
+    await waitFor(() => startupPublished);
     await runtime.sendPrompt("Keep this conversation", []);
     await waitFor(() => !runtime.view.isStreaming && runtime.hasSavedConversation === true
-      && conversationTurns(runtime.view).every((turn) => turn.userMessage?.sourceEntryId !== undefined));
+      && conversationTurns(runtime.view).length === 1
+      && conversationTurns(runtime.view)[0]?.userMessage?.sourceEntryId === "user-1");
     const turns = structuredClone(conversationTurns(runtime.view));
     const entries = vi.spyOn(PiRpcApi.prototype, "getEntries").mockResolvedValue({ entries: [], leafId: null });
     for (const force of [false, true]) {
@@ -1409,6 +1415,7 @@ function runtimeConfiguration(piExecutable: string, runtimeCompatibility: Runtim
     fileMentionRespectSearchExclude: true,
     fileMentionRespectIgnoreFiles: true,
     fileMentionFollowSymlinks: true,
+    fileMentionIndexCache: false,
   };
 }
 

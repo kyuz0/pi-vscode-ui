@@ -208,5 +208,11 @@ export const frostPiSettingDefinitions = {
     "default": "custom",
     "scope": "machine",
     "description": "Voice input: speech service. Hosted services use Pi-owned credentials on the extension host."
+  },
+  "frostpi.composer.fileMentions.indexCache": {
+    "type": "boolean",
+    "default": false,
+    "scope": "resource",
+    "description": "Keep a list of the workspace's file paths in memory to speed up @ path completion in large workspaces. A file you just created or moved can take a moment to appear."
   }
 } as const;

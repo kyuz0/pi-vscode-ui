@@ -21,4 +21,5 @@ export interface FrostPiConfiguration {
   fileMentionRespectSearchExclude: boolean;
   fileMentionRespectIgnoreFiles: boolean;
   fileMentionFollowSymlinks: boolean;
+  fileMentionIndexCache: boolean;
 }

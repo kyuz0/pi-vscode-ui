@@ -174,9 +174,9 @@ Use `@Selection`, `@CurrentFile`, or `@path/to/file` for workspace references. P
 
 ### Models and sessions
 
-Open **Session actions → View system prompt** in an idle Pi session to read its assembled system prompt.
-
 The chat footer shows a running output token count and the average output rate over the model request. Counts marked `≈` are estimates until the provider reports its count.
+
+Use **Inspect context** in the footer context popover (or **Inspect session context** from the session menu) to open a read-only view of the running Pi session's system prompt, registered tools, and loaded skills.
 
 ### Conversation commands
 
@@ -252,6 +252,7 @@ Common settings include:
 - `frostpi.composer.fileMentions.respectSearchExclude`
 - `frostpi.composer.fileMentions.respectIgnoreFiles`
 - `frostpi.composer.fileMentions.followSymlinks`
+- `frostpi.composer.fileMentions.indexCache`
 - `frostpi.attachments.maxImageBytes`
 - `frostpi.questionTool.enabled`
 - `frostpi.network.proxy.mode`
