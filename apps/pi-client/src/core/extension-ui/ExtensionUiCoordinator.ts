@@ -1,15 +1,14 @@
 import { randomUUID } from "node:crypto";
 import type { PiRpcApi, RpcExtensionUiRequest, RpcExtensionUiResponse } from "@frostime/pi-rpc";
 
-import type { ExtensionStatusView, ExtensionWidgetView, PendingExtensionUiView, QuestionSelectView, SubagentTarget, SubagentTranscriptView } from "../../shared/model/extensionUiModel.js";
+import type { AgentTurnView } from "../../shared/model/conversationModel.js";
+import type { ExtensionStatusView, ExtensionWidgetView, PendingExtensionUiView, SubagentTarget, SubagentTranscriptView } from "../../shared/model/extensionUiModel.js";
 import { projectExtensionWidget } from "./extensionWidgetLines.js";
-import { projectDeferredQuestionSelect } from "./matchQuestionSelect.js";
+import { deferredQuestionStatus, matchDeferredQuestion, matchQuestionSelect } from "./matchQuestionSelect.js";
 import { sanitizeExtensionUiText } from "./sanitizeExtensionUiText.js";
 import { readSubagentTranscript, subagentInspector, subagentInspectWidget } from "./subagentTranscript.js";
 
 const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor"]);
-const deferredQuestionHeading = /^Answer when ready \[([0-9a-f-]{36})\]\n/;
-const deferredQuestionStatus = "rpiv-deferred-question-dialog";
 
 export interface ExtensionUiEffects {
   onChange(): void;
@@ -52,15 +51,14 @@ export class ExtensionUiCoordinator {
     };
   }
 
-  handle(request: RpcExtensionUiRequest, questionSelect?: QuestionSelectView): void {
+  handle(request: RpcExtensionUiRequest, turns: readonly AgentTurnView[] = []): void {
     if (DIALOG_METHODS.has(request.method)) {
       const method = request.method as "select" | "confirm" | "input" | "editor";
-      const heading = method === "select" || method === "input" ? deferredQuestionHeading.exec(request.title ?? "") : null;
-      const deferred = heading?.[1] === this.#deferredQuestionTicket ? heading : null;
+      const deferred = matchDeferredQuestion(request, this.#deferredQuestionTicket);
       this.#deferredQuestionTicket = undefined;
-      const deferredQuestionId = deferred?.[1];
-      const title = deferred ? request.title?.slice(deferred[0].length) : request.title;
-      const question = deferred && method === "select" ? projectDeferredQuestionSelect(title, request.options) : questionSelect;
+      const deferredQuestionId = deferred?.id;
+      const title = deferred?.title ?? request.title;
+      const question = deferred ? deferred.questionSelect : matchQuestionSelect(request, turns);
       for (const [id, pending] of this.#pending) {
         if (deferredQuestionId && pending.method !== "question" && pending.deferredQuestionId === deferredQuestionId) {
           this.#pending.delete(id);
@@ -175,7 +173,8 @@ export class ExtensionUiCoordinator {
     await this.#api.sendExtensionUiResponse(requestId, response);
   }
 
-  async cancelAll(preserveDeferred = false): Promise<void> {
+  async cancelAll({ preserveDeferred = false } = {}): Promise<void> {
+    this.#deferredQuestionTicket = undefined;
     const cancelled: string[] = [];
     for (const [id, request] of this.#pending) {
       const deferred = request.method !== "question" && request.deferredQuestionId;

@@ -225,7 +225,7 @@ describe("Pi extension UI coordination", () => {
     coordinator.handle({ type: "extension_ui_request", id: "flag", method: "setStatus", statusKey, statusText: questionId });
     coordinator.handle({ type: "extension_ui_request", id: "initial", method: "select", title, options });
     expect(coordinator.snapshot().statuses).toEqual([]);
-    await coordinator.cancelAll(true);
+    await coordinator.cancelAll({ preserveDeferred: true });
     expect(sendExtensionUiResponse.mock.calls).toEqual([["unmarked", { cancelled: true }]]);
     expect(coordinator.snapshot().pending).toMatchObject([{ id: "initial", deferredQuestionId: questionId }]);
     coordinator.handle({ type: "extension_ui_request", id: "flag", method: "setStatus", statusKey, statusText: questionId });
@@ -234,6 +234,28 @@ describe("Pi extension UI coordination", () => {
     await coordinator.cancelAll();
     expect(coordinator.snapshot().pending).toEqual([]);
     expect(sendExtensionUiResponse).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not reuse a deferred ticket after a different dialog or an abort", async () => {
+    const sendExtensionUiResponse = vi.fn();
+    const coordinator = new ExtensionUiCoordinator(
+      { sendExtensionUiResponse } as never,
+      { onChange: vi.fn(), onNotify: vi.fn(), onTitle: vi.fn(), onEditorText: vi.fn() },
+    );
+    const ticket = "19962a6a-c400-4745-b67d-ea994b8fbdd1";
+    const mark = () => coordinator.handle({ type: "extension_ui_request", id: "mark", method: "setStatus",
+      statusKey: "rpiv-deferred-question-dialog", statusText: ticket });
+    const input = (id: string, key: string) => coordinator.handle({ type: "extension_ui_request", id, method: "input",
+      title: `Answer when ready [${key}]\nDetails` });
+    mark();
+    input("different", "29962a6a-c400-4745-b67d-ea994b8fbdd1");
+    input("reused", ticket);
+    mark();
+    await coordinator.cancelAll({ preserveDeferred: true });
+    input("stale", ticket);
+    await coordinator.cancelAll({ preserveDeferred: true });
+    expect(coordinator.snapshot().pending).toEqual([]);
+    expect(sendExtensionUiResponse.mock.calls).toEqual(["different", "reused", "stale"].map(id => [id, { cancelled: true }]));
   });
 
   it("routes set_editor_text to the host composer effect", () => {

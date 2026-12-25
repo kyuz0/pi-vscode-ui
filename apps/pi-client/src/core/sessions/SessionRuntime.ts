@@ -33,7 +33,6 @@ import { diagnosticErrorText } from "../diagnostics/diagnosticRedaction.js";
 import type { RuntimeLogger } from "../diagnostics/RuntimeLogger.js";
 import { ExtensionUiCoordinator } from "../extension-ui/ExtensionUiCoordinator.js";
 import { subagentStopPickerCommand, type SubagentTarget, type SubagentTranscriptView } from "../../shared/model/extensionUiModel.js";
-import { matchQuestionSelect } from "../extension-ui/matchQuestionSelect.js";
 import { QuestionToolExtensionBridge } from "../question-tool/QuestionToolExtensionBridge.js";
 import { InspectSessionExtensionBridge } from "./inspect/InspectSessionExtensionBridge.js";
 import { answersHostCommand, withHostCommands, type HostCommand, type HostCommandSupport } from "./hostCommands.js";
@@ -713,7 +712,7 @@ export class SessionRuntime {
     this.#notifyChange();
     const pending = (async () => {
       try {
-        await this.#extensionUi?.cancelAll(true);
+        await this.#extensionUi?.cancelAll({ preserveDeferred: true });
         await api.abort();
         await recovery?.drainAdmissions();
         if (api !== this.#api || version !== this.#lifecycleVersion || this.#disposed) return;
@@ -1531,7 +1530,7 @@ export class SessionRuntime {
     const abortRequested = this.#abortRequested;
     if (isExtensionUiRequest(event)) {
       if (this.#questionToolBridge?.recognizes(event)) void this.#handleQuestionUiRequest(event);
-      else this.#extensionUi?.handle(event, event.method === "select" ? matchQuestionSelect(event, conversationTurns(this.view)) : undefined);
+      else this.#extensionUi?.handle(event, event.method === "select" ? conversationTurns(this.view) : undefined);
     } else {
       if ((event.type === "message_start" || event.type === "message_end")
         && typeof event.message === "object" && event.message !== null
