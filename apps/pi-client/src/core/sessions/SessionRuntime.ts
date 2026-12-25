@@ -21,6 +21,7 @@ import type { QueuedPromptAction, WebviewImageInput } from "../../shared/bridge/
 import type { QuestionDraftSubmission } from "../../shared/question-tool/questionToolProtocol.js";
 import type { AgentTurnView, ImageAttachmentView, QueuedPromptView } from "../../shared/model/conversationModel.js";
 import type { ComposerSeedView, SessionViewModel } from "../../shared/model/sessionViewModel.js";
+import type { SessionContextSkillView, SessionContextSnapshot } from "../../shared/model/sessionContextModel.js";
 import type { QueuedPromptRecoveryOutcome } from "../../shared/model/queuedPromptRecoveryModel.js";
 import { canonicalPath } from "../_shared/canonicalPath.js";
 import { cacheMissNoticesEnabled, loadPiSettings } from "../_shared/pi-settings/loadPiSettings.js";
@@ -34,6 +35,7 @@ import { ExtensionUiCoordinator } from "../extension-ui/ExtensionUiCoordinator.j
 import { subagentStopPickerCommand, type SubagentTarget, type SubagentTranscriptView } from "../../shared/model/extensionUiModel.js";
 import { matchQuestionSelect } from "../extension-ui/matchQuestionSelect.js";
 import { QuestionToolExtensionBridge } from "../question-tool/QuestionToolExtensionBridge.js";
+import { InspectSessionExtensionBridge } from "./inspect/InspectSessionExtensionBridge.js";
 import { answersHostCommand, withHostCommands, type HostCommand, type HostCommandSupport } from "./hostCommands.js";
 import { commandName, normalizePiSlashPrompt } from "./normalizePiSlashPrompt.js";
 import { configuredPiInvocation } from "../configuration/configuredPiInvocation.js";
@@ -119,6 +121,7 @@ export class SessionRuntime {
   #flushingHeldPrompts: Promise<void> | null = null;
   readonly #sessionTreeBridge: SessionTreeExtensionBridge | null;
   readonly #questionToolBridge: QuestionToolExtensionBridge | null;
+  readonly #inspectSessionBridge: InspectSessionExtensionBridge | null;
   /** False until a command list from this process has shown which bundled adapters it loaded. */
   #adaptersDiscovered = false;
   /** True from the `/new` request until its new conversation is loaded or the request fails. */
@@ -139,6 +142,7 @@ export class SessionRuntime {
     readonly isEphemeral = false,
     /** Extra CLI tokens appended verbatim to every launch of this runtime; never persisted or logged. */
     readonly customLaunchArguments: readonly string[] = [],
+    inspectSessionArtifactPath?: string,
   ) {
     this.#id = id;
     const initialConfiguration = configurationProvider();
@@ -160,6 +164,7 @@ export class SessionRuntime {
     this.#host = host;
     this.#sessionTreeBridge = sessionTreeArtifactPath ? new SessionTreeExtensionBridge(sessionTreeArtifactPath) : null;
     this.#questionToolBridge = questionToolArtifactPath ? new QuestionToolExtensionBridge(questionToolArtifactPath) : null;
+    this.#inspectSessionBridge = inspectSessionArtifactPath ? new InspectSessionExtensionBridge(inspectSessionArtifactPath) : null;
   }
 
   get id(): string {
@@ -235,6 +240,7 @@ export class SessionRuntime {
     await Promise.all([
       this.#sessionTreeBridge?.dispose(),
       this.#questionToolBridge?.dispose(),
+      this.#inspectSessionBridge?.dispose(),
     ]);
     this.#connection = null;
     this.#api = null;
@@ -661,16 +667,6 @@ export class SessionRuntime {
       this.#notifyChange();
       throw error;
     }) };
-  }
-
-  async showSystemPrompt(): Promise<void> {
-    const view = this.view;
-    if (view.status !== "ready" || view.isStreaming || view.isCompacting || view.isNavigatingTree
-      || view.pendingExtensionUi.length > 0 || view.queuedSteers.length > 0 || view.queuedFollowUps.length > 0) {
-      throw new Error("Finish the current Pi interaction before viewing the system prompt.");
-    }
-    if (!this.#sessionTreeBridge) throw new Error("System prompt viewing is unavailable in this Pi process.");
-    await this.#sessionTreeBridge.showSystemPrompt(this.#requireApi());
   }
 
   async inspectSubagent(target: SubagentTarget): Promise<SubagentTranscriptView> {
@@ -1114,6 +1110,39 @@ export class SessionRuntime {
     };
   }
 
+  async inspectContext(): Promise<SessionContextSnapshot> {
+    if (!this.#runtimeCapabilities().sessionTree) {
+      throw new Error("Session context inspection is not supported by the selected runtime.");
+    }
+    if (this.view.status === "stopped" || this.view.status === "failed" || this.view.status === "stopping") {
+      throw new Error("Start or restart this session to inspect its live Pi context.");
+    }
+    if (this.view.status !== "ready") {
+      throw new Error("Wait for the Pi session to finish starting before inspecting context.");
+    }
+    const api = this.#requireApi();
+    await this.#discoverAdapters(api);
+    const bridge = this.#inspectSessionBridge;
+    if (!bridge?.available) {
+      throw new Error("Context inspection is unavailable in this Pi process. Update Pi, restart the session, and check FrostPi diagnostics.");
+    }
+    const { snapshot, skillsAvailable } = await bridge.inspectContext(api);
+    if (skillsAvailable) return snapshot;
+    const fallbackSkills: SessionContextSkillView[] = this.view.commands
+      .filter((command) => command.source === "skill")
+      .map((command) => {
+        const cleanName = command.name.startsWith("skill:") ? command.name.slice("skill:".length) : command.name;
+        return {
+          name: cleanName || command.name,
+          description: command.description ?? "",
+          ...(command.sourceInfo?.scope ? { scope: command.sourceInfo.scope } : {}),
+          ...(command.sourceInfo?.path ? { path: command.sourceInfo.path } : {}),
+        };
+      })
+      .sort((left, right) => left.name.localeCompare(right.name));
+    return { ...snapshot, skills: fallbackSkills };
+  }
+
   markHistoryWaiting(): void {
     this.#viewState.setHistoryStatus("queued");
     this.#notifyChange();
@@ -1234,12 +1263,18 @@ export class SessionRuntime {
     const compatibilityProfile = runtimeCompatibilityProfile(configuration.runtimeCompatibility);
     const invocation = configuredPiInvocation(configuration.piExecutable, compatibilityProfile.id);
     this.#adaptersDiscovered = false;
-    if (compatibilityProfile.capabilities.sessionTree) await this.#sessionTreeBridge?.prepare();
+    if (compatibilityProfile.capabilities.sessionTree) {
+      await Promise.all([
+        this.#sessionTreeBridge?.prepare(),
+        this.#inspectSessionBridge?.prepare(),
+      ]);
+    }
     if (configuration.questionToolEnabled && compatibilityProfile.capabilities.questionTool) await this.#questionToolBridge?.prepare();
     const args = [
       ...configuredLaunchArguments(configuration.piArguments, sessionFile !== undefined && !this.isEphemeral, compatibilityProfile.id),
       ...(this.isEphemeral ? ["--no-session"] : sessionFile ? ["--session", sessionFile] : []),
       ...(compatibilityProfile.capabilities.sessionTree ? this.#sessionTreeBridge?.launchArguments() ?? [] : []),
+      ...(compatibilityProfile.capabilities.sessionTree ? this.#inspectSessionBridge?.launchArguments() ?? [] : []),
       ...(configuration.questionToolEnabled && compatibilityProfile.capabilities.questionTool ? this.#questionToolBridge?.launchArguments() ?? [] : []),
       // Keep per-launch tokens last and verbatim; the Pi CLI owns their interpretation.
       ...this.customLaunchArguments,
@@ -1267,6 +1302,7 @@ export class SessionRuntime {
         PI_INSIDE_FROSTPI_VERSION: frostpiVersion,
         ...proxyEnvironment.env,
         ...(compatibilityProfile.capabilities.sessionTree ? this.#sessionTreeBridge?.launchEnvironment() ?? {} : {}),
+        ...(compatibilityProfile.capabilities.sessionTree ? this.#inspectSessionBridge?.launchEnvironment() ?? {} : {}),
         ...(configuration.questionToolEnabled && compatibilityProfile.capabilities.questionTool ? this.#questionToolBridge?.launchEnvironment() ?? {} : {}),
       },
       ...invocation,
@@ -1756,7 +1792,8 @@ export class SessionRuntime {
    * `fromRuntime` is false for a placeholder list, which proves nothing about adapters.
    */
   #visibleCommands(commands: readonly RpcCommandDescriptor[], fromRuntime = true): RpcCommandDescriptor[] {
-    const runtimeCommands = this.#sessionTreeBridge?.discover(commands) ?? [...commands];
+    const afterTree = this.#sessionTreeBridge?.discover(commands) ?? [...commands];
+    const runtimeCommands = this.#inspectSessionBridge?.discover(afterTree) ?? afterTree;
     if (fromRuntime) this.#adaptersDiscovered = true;
     return withHostCommands(runtimeCommands, this.#hostCommandSupport());
   }

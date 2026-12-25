@@ -26,8 +26,6 @@ When a select uniquely matches a running `ask_user_question` call, its choices u
 - **Strict promotion gate (`QuestionToolExtensionBridge`):** An `input` request is promoted to Question UI **only** after versioned marker, per-runtime random token, request-file path/identity, byte limit, and schema all validate. Any other `input` stays a standard card.
 - **Single pending owner:** Question requests share `ExtensionUiCoordinator`'s pending lifecycle and cancel/abort/stop/close path; do not introduce a second pending-response owner, response file, watcher, or polling loop. A Pi restart cancels pending requests and recreates the per-runtime temporary directory.
 
-**View system prompt** runs the bundled inspection command against the displayed idle Pi session. Pi supplies its current assembled prompt through `getSystemPrompt()` and sends it to the standard scrollable select card with a single Close option. The prompt is kept in the pending UI request until dismissal and is never added to conversation history by the viewer.
-
 A Webview remount restores Host-owned pending requests but not unsubmitted drafts. A Pi process restart cancels pending requests and creates a new token and temporary directory. Configuration changes never interrupt a running process; session state exposes when restart is required.
 
 ## Deferred RPIV questionnaires

@@ -163,9 +163,9 @@ Remote SSH、WSL 和 Dev Container 工作区会在远程工作区 Extension Host
 
 ### 模型与会话
 
-在空闲的 Pi 会话中打开 **Session actions → View system prompt**，即可查看 Pi 当前使用的完整系统提示词。
-
 对话底部显示当前输出的 token 数和本次模型请求的平均输出速度。`≈` 表示根据已输出的内容估算，收到提供方报告的 token 数后会显示实际值。
+
+在底部上下文浮层中点击 **Inspect context**（或在会话菜单中选择 **Inspect session context**）可只读查看当前运行中 Pi 会话的系统提示词、已注册工具和已加载 Skills。
 
 ### 对话命令
 
@@ -240,6 +240,7 @@ FrostPi 为 Pi 子进程支持继承、VS Code、自定义和直连代理模式�
 - `frostpi.composer.fileMentions.respectSearchExclude`
 - `frostpi.composer.fileMentions.respectIgnoreFiles`
 - `frostpi.composer.fileMentions.followSymlinks`
+- `frostpi.composer.fileMentions.indexCache`
 - `frostpi.attachments.maxImageBytes`
 - `frostpi.questionTool.enabled`
 - `frostpi.network.proxy.mode`

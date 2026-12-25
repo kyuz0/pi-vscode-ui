@@ -1409,6 +1409,7 @@ function runtimeConfiguration(piExecutable: string, runtimeCompatibility: Runtim
     fileMentionRespectSearchExclude: true,
     fileMentionRespectIgnoreFiles: true,
     fileMentionFollowSymlinks: true,
+    fileMentionIndexCache: false,
   };
 }
 

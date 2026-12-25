@@ -11,6 +11,7 @@ import { SessionStatusBar } from "./status-bar/SessionStatusBar.js";
 import { ProxySecretStore } from "./network/ProxySecretStore.js";
 import { WorkspaceFileMemento } from "./storage/WorkspaceFileMemento.js";
 import { PiViewProvider } from "./webview-host/PiViewProvider.js";
+import { RESTORABLE_SESSION_TABS, sessionTabViewType } from "./webview-host/SessionPanelManager.js";
 import { SessionWebviewCoordinator } from "./webview-host/SessionWebviewCoordinator.js";
 
 let registryForDeactivate: SessionRegistry | undefined;
@@ -30,6 +31,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     newSessionModelInheritance: "enabled",
     sessionTreeArtifactPath: context.asAbsolutePath("dist/pi-extensions/session-tree.js"),
     questionToolArtifactPath: context.asAbsolutePath("dist/pi-extensions/question-tool.js"),
+    inspectSessionArtifactPath: context.asAbsolutePath("dist/pi-extensions/inspect-session.js"),
   });
   const coordinator = new SessionWebviewCoordinator(registry, logger, context.extensionUri, () => host.proxyCredentials.get(), host);
   const viewProvider = new PiViewProvider(context.extensionUri, coordinator);
@@ -47,6 +49,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.window.registerWebviewViewProvider(PiViewProvider.viewType, viewProvider, {
       webviewOptions: { retainContextWhenHidden: true },
     }),
+    // Session Tabs open after a restart where they were; see SessionPanelManager.restore.
+    ...Array.from({ length: RESTORABLE_SESSION_TABS }, (_, index) => vscode.window.registerWebviewPanelSerializer(sessionTabViewType(index + 1), {
+      deserializeWebviewPanel: (panel, state) => {
+        coordinator.restorePanel(panel, state);
+        return Promise.resolve();
+      },
+    })),
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration("frostpi.voiceInput")) registry.refreshConfigurationState();
       if (event.affectsConfiguration("frostpi.diagnostics.level")) {

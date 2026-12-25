@@ -1,10 +1,9 @@
 ---
 title: Conversation Markdown Rendering
-description: CSP and sanitization red lines, Host-mediated image loading, link routing, and source-text copy boundaries.
+description: CSP and sanitization red lines, inert image references, link routing, and source-text copy boundaries.
 scope:
   - apps/pi-client/src/ui/features/conversation/markdown/**
-  - apps/pi-client/src/host/bridge/markdown-images/**
-updated: 2026-12-10
+updated: 2026-12-25
 ---
 
 # Conversation Markdown Rendering
@@ -20,6 +19,7 @@ updated: 2026-12-10
 - Right-clicking a Markdown link offers **Copy Link Address** for a web URL or **Copy Path** for a file reference. Both copy the preview’s resolved text, including the file location when present. Copying makes no navigation request. Opening uses the link’s own validated file reference or transcript URL. A link without a resolved target keeps the host’s ordinary context menu.
 - VS Code reads `data-vscode-context` when its native menu opens. Its `webview/context` commands use the sections and target key from `apps/pi-client/src/shared/model/linkContextMenu.ts`. Desktop declares `nativeLinkContextMenu: false`. Its shared menu claims the right-click, copies through `copyText`, and mounts on the document body using the preview’s placement so transcript scrolling cannot clip it. The menu focuses its item and closes on activation, outside pointer, scrolling, resizing, session or working-directory changes, or removal of its owning Markdown container. Escape closes it and returns focus to the link. Other messages can mount, unmount or stream while it stays open.
 - Resting over a link for one second shows its target in one fixed tooltip shared by every mounted message; keyboard focus shows the same label immediately. A file reference resolves against the displayed Session cwd and appends its line, column, and range; parent segments cannot escape a Windows drive or UNC share root, and POSIX backslashes remain filename characters. An HTTP(S) link shows its full URL. The tooltip stays within the horizontal viewport and appears above its link when it fits there but not below. It labels the navigation target, not the host's resolved path, and retires on scroll, resize, pointer leave, when the hosting message replaces its markup, or when that message unmounts. One global scroll/resize listener pair serves the shared tooltip; the last message unmount removes those listeners and the tooltip element.
+- **Optional rendering resources:** Only parsed math or a supported extended code-fence language can trigger its bundled renderer resources. Ordinary text, inline code and unknown fence languages do not trigger them. Paint KaTeX output after its local stylesheet is ready. Both upgrades replace only their own text, keep active selections, and leave readable source if the resource cannot load. Retain all highlight.js common languages and aliases; do not add message-controlled resource URLs or loosen the CSP.
 - Incomplete Mermaid fences remain source text while streaming; only complete fences mount a diagram, and render failure shows the error plus original source.
 - Fenced code blocks get a hover/focus action group (injected by `MarkdownHtml.svelte`, not part of sanitized HTML). Copy sends the block's raw code text through `copyText` and confirms in place briefly. Wrap toggles soft wrapping for that block only, exposes its state through `aria-pressed`, and preserves an explicit choice across re-renders of the mounted message.
 - Fence chrome: the outer `pre` clips and hosts the hover chrome; the inner `.code-scroll` scrolls. Prose-like languages (`txt`, `text`, `plaintext`, `md`, `markdown`, `tex`, `latex`) wrap by default and therefore start with Wrap active; other and untagged fences start unwrapped. Either default can be toggled per block. While the code block is neither hovered nor focused within, its action group ignores pointer events; hovering or focusing within the block reveals the actions and restores pointer interaction.

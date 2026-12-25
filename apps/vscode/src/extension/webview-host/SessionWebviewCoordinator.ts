@@ -6,12 +6,14 @@ import { createComposerDraftCache, type ComposerDraftCache } from "@frostime/pi-
 import { WebviewActionDispatcher, type WebviewActionDispatcherDependencies } from "@frostime/pi-client/host/bridge/WebviewActionDispatcher";
 import { WebviewConnection } from "@frostime/pi-client/host/bridge/WebviewConnection";
 import type { WebviewEndpoint } from "@frostime/pi-client/host/bridge/webviewTypes";
+import { WorkspaceFileIndexCache } from "@frostime/pi-client/host/file-search/WorkspaceFileIndexCache";
 import { WorkspaceFileSearch } from "@frostime/pi-client/host/file-search/WorkspaceFileSearch";
 import type { SessionRegistry } from "@frostime/pi-client/host/SessionRegistry";
 import { ComposerExternalEditor } from "../composer/ComposerExternalEditor.js";
 import { workspaceUriForPath } from "../configuration/workspaceScope.js";
 import { readChatTypography } from "@frostime/pi-client/host/readChatTypography";
 import { readContentMaxWidth } from "@frostime/pi-client/host/readContentMaxWidth";
+import { readConfiguration } from "@frostime/pi-client/host/readConfiguration";
 import type { DiagnosticLogger } from "../diagnostics/DiagnosticLogger.js";
 import { SessionPanelManager } from "./SessionPanelManager.js";
 
@@ -26,7 +28,10 @@ export interface ReferenceDestination {
 export class SessionWebviewCoordinator implements vscode.Disposable {
   readonly #registry: SessionRegistry;
   readonly #logger: DiagnosticLogger;
+  readonly #host: ClientHost;
   readonly #drafts: ComposerDraftCache;
+  /** One for the window: the sidebar and every Session Tab read the same workspace listings. */
+  readonly #fileIndexCache: WorkspaceFileIndexCache;
   readonly #externalEditor: ComposerExternalEditor;
   readonly #dispatcher: WebviewActionDispatcher;
   readonly #panels: SessionPanelManager;
@@ -40,8 +45,10 @@ export class SessionWebviewCoordinator implements vscode.Disposable {
     getProxyCredentials: WebviewActionDispatcherDependencies["getProxyCredentials"], host: ClientHost) {
     this.#registry = registry;
     this.#logger = logger;
+    this.#host = host;
     this.#knownSessionIds = new Set(registry.snapshot().sessions.map((session) => session.id));
     this.#drafts = createComposerDraftCache(host, registry, logger);
+    this.#fileIndexCache = new WorkspaceFileIndexCache({ logger });
     this.#externalEditor = new ComposerExternalEditor(
       ({ sessionId, text }) => this.#applyExternalEditorText(sessionId, text),
     );
@@ -141,6 +148,34 @@ export class SessionWebviewCoordinator implements vscode.Disposable {
     }
   }
 
+  /** Reopens a Session Tab VS Code restored after a restart, from the state its page saved. */
+  restorePanel(panel: vscode.WebviewPanel, state: unknown): void {
+    const sessionId = isRecord(state) && typeof state.sessionId === "string" ? state.sessionId : undefined;
+    if (!this.#panels.restore(panel, sessionId) || !sessionId) {
+      if (sessionId) this.#logger.info("Closed a restored FrostPi editor tab whose session is no longer open");
+      return;
+    }
+    const start = (): void => {
+      // VS Code hands the tab to the serializer when first shown, whether or not the user requested it.
+      const scope = this.#registry.configurationScope(sessionId);
+      if (readConfiguration(this.#host, scope).startSessionOnOpen) {
+        void this.#registry.startIfStopped(sessionId).catch(() => undefined);
+      }
+    };
+    if (panel.visible) {
+      start();
+      return;
+    }
+    const shown = panel.onDidChangeViewState((event) => {
+      if (!event.webviewPanel.visible) return;
+      shown.dispose();
+      start();
+    });
+    panel.onDidDispose(() => {
+      shown.dispose();
+    });
+  }
+
   revealPanel(sessionId: string): void {
     this.#panels.reveal(sessionId);
   }
@@ -200,6 +235,8 @@ export class SessionWebviewCoordinator implements vscode.Disposable {
     this.#sidebar?.dispose();
     this.#sidebar = null;
     await Promise.all(this.#disposables.splice(0).map(disposable => Promise.resolve(disposable.dispose())));
+    // After every Connection: a query still running must end before the listings it reads.
+    this.#fileIndexCache.dispose();
   }
 
   async flushDrafts(): Promise<void> {
@@ -217,6 +254,7 @@ export class SessionWebviewCoordinator implements vscode.Disposable {
       (sessionId) => this.#hostOwnsDraft(sessionId),
       {
         fileSearch: new WorkspaceFileSearch({
+          indexCache: this.#fileIndexCache,
           onLegacyFd: (fd) => {
             void vscode.window.showWarningMessage(
               `FrostPi found fd ${fd.version}. File completion remains available, but directory suggestions require fd 10.0.0 or newer.`,
@@ -355,4 +393,8 @@ function chatTypographyChanged(event: vscode.ConfigurationChangeEvent): boolean 
     || event.affectsConfiguration("chat.fontSize")
     || event.affectsConfiguration("chat.editor.fontFamily")
     || event.affectsConfiguration("chat.editor.fontSize");
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
 }
